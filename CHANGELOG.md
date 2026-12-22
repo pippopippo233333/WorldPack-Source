@@ -1,5 +1,64 @@
 # Changelog
 
+## 0.5.3 - start your packs from the desktop
+
+**The WorldPack window (Windows)**
+
+- **Desktop icon**, at the top right of the pack list, puts a WorldPack icon on your desktop. It opens
+  a window with the packs of all your WorldPack instances, Forge and NeoForge together.
+- The last pack you played is on top: press Enter or **Play**. You can also search, or double-click any
+  other pack.
+- WorldPack starts Modrinth App minimized to log in, opens Minecraft in the pack, then closes the app.
+  A launcher that was already open stays open, and a setting in the window always keeps it open.
+- A pack's settings can also make an icon for just that pack.
+
+**CurseForge instances**
+
+- CurseForge instances with this version of WorldPack are in the window too. Modrinth App logs in for
+  them, so nothing has to be changed in CurseForge. This needs a Modrinth instance with WorldPack.
+- The first time, Minecraft asks before it restarts into that instance, and may download up to 1 GB.
+- Without Modrinth App, CurseForge has to start the game itself. That needs its own Minecraft login
+  and launch method, and hasn't been tested yet.
+
+**Good to know**
+
+- You still need Modrinth App or CurseForge installed and logged in. WorldPack never asks for your
+  password and doesn't read your login from the launcher's files.
+- Start each Modrinth instance once from the app after updating, so WorldPack can open it later.
+
+## 0.5.3TC-5
+
+- Fixed: an instance its own launcher never started with WorldPack asked "Restart into it" every time
+  instead of only the first.
+
+## 0.5.3TC-4 - CurseForge packs, logged in through Modrinth App
+
+- The WorldPack window also lists CurseForge instances that have this version of WorldPack. Modrinth
+  App logs in for them, so CurseForge needs no setting changed. Without a Modrinth instance,
+  CurseForge starts them itself.
+- An instance without packs is listed as "Open as it is".
+- Fixed: going to another instance within a minute of starting could make its icon open the wrong one.
+
+## 0.5.3TC-3 - the WorldPack window
+
+- The **WorldPack** desktop icon now opens a window with the packs of all your instances, Forge and
+  NeoForge together. The last pack you played is on top; press Enter or **Play** to start it.
+- Search by typing, move with the arrow keys, double-click a pack to start it.
+- A setting at the bottom keeps the launcher open after logging in.
+
+## 0.5.3TC-2 - one icon for your last pack
+
+- **Desktop icon** at the top right of the pack list makes a single **WorldPack** icon. It opens the
+  pack you loaded last, in any instance started from its launcher at least once.
+- Icon names keep characters such as `+` and accented letters.
+
+## 0.5.3TC-1 - desktop icons (Windows, prototype)
+
+- **Desktop icon** in a pack's settings puts that pack on your desktop. The icon starts your launcher
+  in the background to log in, opens Minecraft in the pack, then closes the launcher. A launcher that
+  was already open stays open.
+- Works with Modrinth App. CurseForge needs its own Minecraft login and launch method switched on.
+
 ## 0.5.2 - Forge and NeoForge together, shared mods, clean-up
 
 **Forge and NeoForge together**

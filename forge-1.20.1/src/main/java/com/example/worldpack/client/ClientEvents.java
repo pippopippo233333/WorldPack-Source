@@ -11,6 +11,7 @@ import com.example.worldpack.net.NetChannel;
 import com.example.worldpack.core.RelaunchCommand;
 import com.example.worldpack.core.QuickPlayCheck;
 import com.example.worldpack.core.ModFolderScanner;
+import com.example.worldpack.core.OtherGame;
 import com.example.worldpack.core.PackLoader;
 import com.example.worldpack.core.ModJar;
 import com.example.worldpack.core.Storage;
@@ -100,9 +101,84 @@ public class ClientEvents {
             }
         }
         com.example.worldpack.core.OtherGame.register(WorldPackMod.gameDir());
+        if (openTheIconsPack()) return;
         if (backOntoThePacksVersion()) return;
         PackLoader.armGuard(WorldPackMod.gameDir());
         quickPlayIntoTheRightPack();
+    }
+
+    /** An instance to open from the main menu, because it needs a download the player should see. */
+    private static java.util.function.Function<Screen, Screen> elsewhere;
+
+    /**
+     * The icon was for an instance of another launcher, and this one only logged in for it: go there.
+     * At once when it can start as it did last time, else from the main menu, which shows the steps.
+     */
+    private static boolean openInstance(Path gameDir, com.example.worldpack.loader.PackIcon.Request asked) {
+        OtherGame.Place place = null;
+        for (OtherGame.Place p : OtherGame.everywhere(gameDir)) if (p.folder().equals(asked.folder())) place = p;
+        if (place == null) {
+            WorldPackMod.LOGGER.warn("The desktop icon asked for {}, which has no WorldPack any more", asked.folder());
+            return false;
+        }
+        LoadoutProfile pack = null;
+        for (LoadoutProfile p : OtherGame.packs(place.folder())) if (p.name.equalsIgnoreCase(asked.pack())) pack = p;
+        WorldPackMod.LOGGER.info("The desktop icon asked for '{}' in '{}'", asked.pack(), place.name());
+        if (OtherGame.known(gameDir, place.folder())) {
+            OtherGame.Ready ready = OtherGame.prepare(gameDir, place, pack, step -> { });
+            if (ready.problem() == null && OtherGame.start(gameDir, ready)) {
+                Minecraft.getInstance().stop();
+                return true;
+            }
+            WorldPackMod.LOGGER.warn("Could not go straight to '{}': {}", place.name(), ready.problem());
+        }
+        OtherGame.Place to = place;
+        LoadoutProfile opened = pack;
+        elsewhere = back -> new com.example.worldpack.client.screen.OtherGameScreen(back, to, opened);
+        return false;
+    }
+
+    /**
+     * A desktop icon started the launcher for one pack: switch to it when it is not the one loaded.
+     * True when the game is on its way out. See {@link com.example.worldpack.loader.PackIcon}.
+     */
+    private static boolean openTheIconsPack() {
+        try {
+            Path gameDir = WorldPackMod.gameDir();
+            var asked = com.example.worldpack.loader.PackIcon.take(gameDir);
+            if (asked == null) return false;
+            if (asked.folder() != null && !asked.folder().equals(gameDir.toAbsolutePath().normalize())) {
+                return openInstance(gameDir, asked);
+            }
+            String name = asked.pack();
+            if (name.isBlank()) return false;
+            LoadoutProfile pack = null;
+            for (LoadoutProfile p : Storage.loadProfiles(gameDir)) if (p.name.equalsIgnoreCase(name)) pack = p;
+            if (pack == null) {
+                WorldPackMod.LOGGER.warn("The desktop icon asked for '{}', which is not a pack here any more", name);
+                return false;
+            }
+            List<ModJar> jars = ModFolderScanner.scan(gameDir);
+            if (com.example.worldpack.core.PackIcons.alreadyOpen(gameDir, pack, jars)) {
+                WorldPackMod.LOGGER.info("Opened '{}' from its desktop icon", pack.name);
+                return false;
+            }
+            if (!WPConfig.AUTO_RELAUNCH.get() || RelaunchCommand.build().isEmpty()) {
+                WorldPackMod.LOGGER.warn("The desktop icon asked for '{}', but the game cannot restart itself "
+                        + "here. Switch to it from the pack list.", pack.name);
+                return false;
+            }
+            WorldPackMod.LOGGER.info("The desktop icon asked for '{}'; restarting into it", pack.name);
+            boolean scheduled = LoadoutApplier.scheduleAndQuit(gameDir, pack, "", jars,
+                    () -> Minecraft.getInstance().stop());
+            if (!scheduled) {
+                WorldPackMod.LOGGER.warn("Could not switch to '{}': {}", pack.name, LoadoutApplier.lastRefusal);
+            }
+            return scheduled;
+        } catch (RuntimeException e) {
+            WorldPackMod.LOGGER.warn("Opening the icon's pack failed: {}", e.toString());
+            return false;
+        }
     }
 
     /**
@@ -217,6 +293,8 @@ public class ClientEvents {
             // this needs to happen whether or not a world was waiting.
             Rollback.proved(WorldPackMod.gameDir());
         }
+        // Back from the packs, which may have changed.
+        if (event.getNewScreen() instanceof TitleScreen && pendingWorldConsumed) PackPictures.refresh();
         if (event.getNewScreen() instanceof TitleScreen && !pendingWorldConsumed) {
             if (ClientModLoader.isLoading()) {
                 if (!pendingWaitsForLoading) WorldPackMod.LOGGER.info(
@@ -225,6 +303,8 @@ public class ClientEvents {
                 return;
             }
             pendingWorldConsumed = true;
+            com.example.worldpack.core.PackIcons.remember(WorldPackMod.gameDir());
+            PackPictures.refresh();
             boolean nothingWaiting = WorldPackMod.state().pendingWorld.isBlank()
                     && WorldPackMod.state().pendingServer.isBlank();
             // A server first, because a fix is for one or the other and never both. The plan that
@@ -236,6 +316,7 @@ public class ClientEvents {
                 Screen crash = unseenCrash(event.getNewScreen());
                 if (crash != null) event.setNewScreen(crash);
             }
+            if (elsewhere != null) event.setNewScreen(elsewhere.apply(event.getNewScreen()));
         }
     }
 
@@ -678,6 +759,8 @@ public class ClientEvents {
         if (pendingWorldConsumed) return;
         WorldPackMod.LOGGER.info("Mods finished loading");
         pendingWorldConsumed = true;
+        com.example.worldpack.core.PackIcons.remember(WorldPackMod.gameDir());
+        PackPictures.refresh();
         boolean nothingWaiting = WorldPackMod.state().pendingWorld.isBlank()
                 && WorldPackMod.state().pendingServer.isBlank();
         if (!rejoinPendingServer()) openPendingWorld();
@@ -686,6 +769,7 @@ public class ClientEvents {
             Screen crash = unseenCrash(mc.screen);
             if (crash != null) mc.setScreen(crash);
         }
+        if (elsewhere != null) mc.setScreen(elsewhere.apply(mc.screen));
     }
 
     /**

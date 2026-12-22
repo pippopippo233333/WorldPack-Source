@@ -154,6 +154,22 @@ public class PackListScreen extends Screen implements DiskBackedScreen {
                 });
     }
 
+    /** Off the render thread: Windows takes about a second to make a shortcut. */
+    private void desktopIcon(Button button) {
+        button.active = false;
+        Thread worker = new Thread(() -> {
+            String problem = com.example.worldpack.core.PackIcons.createLast(WorldPackMod.gameDir());
+            this.minecraft.execute(() -> {
+                button.active = problem != null;
+                if (problem == null) com.example.worldpack.client.PackPictures.refresh();
+                if (problem == null) button.setMessage(Component.translatable("worldpack.desktop.done"));
+                else this.status = Component.translatable(problem);
+            });
+        }, "worldpack-desktop-icon");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
     @Override
     protected void init() {
         if (this.board == null) this.board = makeBoard();
@@ -204,6 +220,16 @@ public class PackListScreen extends Screen implements DiskBackedScreen {
                     .bounds(this.width - 98, 4, 70, 20)
                     .tooltip(net.minecraft.client.gui.components.Tooltip.create(
                             Component.translatable("worldpack.other_game.tip", other.label())))
+                    .build());
+        }
+
+        // Across from Clean up mods: one icon for whatever pack was last, so not in the grid either.
+        if (com.example.worldpack.core.PackIcons.supported()) {
+            int w = Math.min(104, this.width / 2 - 108);
+            addRenderableWidget(Button.builder(Component.translatable("worldpack.desktop.button"), this::desktopIcon)
+                    .bounds(this.width - 4 - w, 26, w, 20)
+                    .tooltip(net.minecraft.client.gui.components.Tooltip.create(
+                            Component.translatable("worldpack.desktop.last_tip")))
                     .build());
         }
 

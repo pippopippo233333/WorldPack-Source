@@ -126,6 +126,7 @@ public final class OtherGame {
         expiry.setDaemon(true);
         expiry.start();
         shareMods(gameDir);
+        if (PackLoader.launcherStarted()) PackIcons.register(gameDir);
         if (other() == null || separate(gameDir) || !PackLoader.launcherStarted()) return;
         List<String> now = RelaunchCommand.build();
         if (now.isEmpty()) return;
@@ -148,7 +149,7 @@ public final class OtherGame {
         return LoaderInstall.root().resolveSibling("instances");
     }
 
-    private static String id(Path gameDir) {
+    static String id(Path gameDir) {
         String path = gameDir.toAbsolutePath().normalize().toString();
         return java.util.UUID.nameUUIDFromBytes(path.getBytes(StandardCharsets.UTF_8)).toString();
     }
@@ -157,7 +158,7 @@ public final class OtherGame {
         return registry().resolve(id(gameDir) + ".txt");
     }
 
-    private static Path lockFile(Path gameDir) {
+    static Path lockFile(Path gameDir) {
         return registry().resolve(id(gameDir) + ".lock");
     }
 
@@ -184,6 +185,7 @@ public final class OtherGame {
         }
         // Beside this one too, for those not started since WorldPack began keeping the list.
         all.addAll(Neighbours.instances(gameDir));
+        for (Path folder : CurseForgeFolder.instances()) all.add(folder.toAbsolutePath().normalize());
         all.remove(here);
         List<Place> out = new ArrayList<>();
         for (Path folder : all) {
@@ -319,6 +321,9 @@ public final class OtherGame {
                 : new Ready(command, null, target, null, List.of());
         if (ready.problem() != null) return ready;
         command = ready.command();
+        // Built from nothing for an instance its launcher never started with WorldPack in it: kept, so
+        // the next time goes straight there. That launcher's own start replaces it.
+        if (!separate(target) && !Files.isRegularFile(registryFile(target))) write(registryFile(target), target, command);
 
         String running = option(command, "--fml." + (game == FORGE ? "forgeVersion" : "neoForgeVersion"));
         String launcher = running;

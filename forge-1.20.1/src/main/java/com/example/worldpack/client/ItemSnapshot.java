@@ -29,6 +29,11 @@ public final class ItemSnapshot {
 
     /** The item at {@code size} pixels square, transparent around it; the caller closes it. */
     public static NativeImage render(ItemStack stack, int size) {
+        return render(size, g -> g.renderItem(stack, 0, 0));
+    }
+
+    /** Whatever {@code paint} draws into one 16-unit slot, at {@code size} pixels square. */
+    public static NativeImage render(int size, java.util.function.Consumer<GuiGraphics> paint) {
         RenderSystem.assertOnRenderThread();
         Minecraft mc = Minecraft.getInstance();
         TextureTarget target = new TextureTarget(size, size, true, Minecraft.ON_OSX);
@@ -48,7 +53,7 @@ public final class ItemSnapshot {
             Lighting.setupFor3DItems();
 
             GuiGraphics g = new GuiGraphics(mc, mc.renderBuffers().bufferSource());
-            g.renderItem(stack, 0, 0);
+            paint.accept(g);
             g.flush();
 
             NativeImage image = new NativeImage(size, size, false);

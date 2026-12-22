@@ -3,6 +3,7 @@ package com.example.worldpack.client.screen;
 import com.example.worldpack.WorldPackMod;
 import com.example.worldpack.core.Groups;
 import com.example.worldpack.core.LoadoutProfile;
+import com.example.worldpack.core.PackIcons;
 import com.example.worldpack.core.PackMemory;
 import com.example.worldpack.core.PackLoader;
 import com.example.worldpack.core.LoaderVersions;
@@ -76,6 +77,7 @@ public class PackSettingsScreen extends Screen {
     private Button loaderButton;
     private String loaderVersion = PackLoader.AUTO;
     private Button videoButton;
+    private Button desktopButton;
 
     public PackSettingsScreen(PackListScreen parent, LoadoutProfile pack, List<String> knownGroups) {
         super(Component.translatable("worldpack.packsettings.title", pack.name));
@@ -120,6 +122,7 @@ public class PackSettingsScreen extends Screen {
         // Narrowed to leave room for the preview alongside it. Seeing the picture next to the
         // control that changes it is better than seeing it underneath, and it buys back the height
         // the rows below need on a short screen.
+        boolean icons = PackIcons.supported();
         addRenderableWidget(Button.builder(Component.translatable("worldpack.packsettings.icon"),
                         b -> this.minecraft.setScreen(new IconPickerScreen(this,
                                 Component.translatable("worldpack.icon.title_pack", this.pack.name),
@@ -127,7 +130,15 @@ public class PackSettingsScreen extends Screen {
                             this.icon = picked;
                             this.minecraft.setScreen(this);
                         })))
-                .bounds(this.width / 2 - 100, ICON_Y, 160, BUTTON_H).build());
+                .bounds(this.width / 2 - 100, ICON_Y, icons ? 78 : 160, BUTTON_H).build());
+        if (icons) {
+            this.desktopButton = addRenderableWidget(Button.builder(
+                            Component.translatable("worldpack.desktop.button"), b -> desktopIcon())
+                    .bounds(this.width / 2 - 18, ICON_Y, 78, BUTTON_H)
+                    .tooltip(net.minecraft.client.gui.components.Tooltip.create(
+                            Component.translatable("worldpack.desktop.tip")))
+                    .build());
+        }
 
         // Two rows of two when there is height for them; on a short screen one row of four, as
         // wide as Save and Cancel, rather than rows sliding into each other.
@@ -194,6 +205,22 @@ public class PackSettingsScreen extends Screen {
         }
 
         setInitialFocus(this.nameBox);
+    }
+
+    /** Off the render thread: Windows takes about a second to make a shortcut. */
+    private void desktopIcon() {
+        this.desktopButton.active = false;
+        this.renameError = null;
+        Thread worker = new Thread(() -> {
+            String problem = PackIcons.create(WorldPackMod.gameDir(), this.pack);
+            this.minecraft.execute(() -> {
+                this.desktopButton.active = problem != null;
+                if (problem == null) this.desktopButton.setMessage(Component.translatable("worldpack.desktop.done"));
+                else this.renameError = Component.translatable(problem);
+            });
+        }, "worldpack-desktop-icon");
+        worker.setDaemon(true);
+        worker.start();
     }
 
     /** Where Save and Cancel sit, and the edge everything above them is measured from. */

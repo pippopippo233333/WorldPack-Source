@@ -274,6 +274,8 @@ tasks.register('agentJar', Jar) {
     // the plan late, and refuses to start. That is what 0.4.0TC-6 shipped. Hence the check below.
     include 'com/example/worldpack/core/ServerProperties*.class'
     include 'com/example/worldpack/core/TomlDocument*.class'
+    // The picture of the small window a desktop icon shows, see loader/PackIcon.
+    include 'worldpack-logo.png'
     manifest {
         attributes([
                 'Premain-Class'          : 'com.example.worldpack.agent.WorldPackAgent',
