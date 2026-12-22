@@ -86,6 +86,9 @@ public final class WorldPackCommands {
 
         root.then(Commands.literal("menu").executes(c -> menu(c.getSource())));
 
+        root.then(LoaderCommands.branch());
+        root.then(LoaderCommands.cleanupBranch());
+
         root.then(Commands.literal("agent")
                 .executes(c -> agent(c.getSource(), false))
                 .then(Commands.literal("install")
@@ -316,7 +319,7 @@ public final class WorldPackCommands {
      * reach it <em>from inside the game</em>, and locking the console out of the mod that changes
      * which mods load would be a way to lock yourself out of your own server.
      */
-    private static boolean mayUse(CommandSourceStack source) {
+    static boolean mayUse(CommandSourceStack source) {
         if (!(source.getEntity() instanceof ServerPlayer player)) return true;
         ServerSettings settings = ServerSettings.load(gameDir());
         return settings.mayUse(player.getGameProfile().getName(), source.hasPermission(2));
@@ -357,6 +360,10 @@ public final class WorldPackCommands {
                         ? "none matches the jars in mods/" : loaded.name,
                 loaded == null ? ChatFormatting.YELLOW : ChatFormatting.GREEN));
         ok(source, line("Loaded world", live.isBlank() ? "none" : live, ChatFormatting.GREEN));
+
+        ok(source, line(com.example.worldpack.core.ServerLoaders.name(), LoaderCommands.versionNow(), ChatFormatting.WHITE));
+        com.example.worldpack.loader.ServerLoader.Note undone = com.example.worldpack.loader.ServerLoader.note(gameDir);
+        if (undone != null) ok(source, Component.literal("  " + undone.text()).withStyle(ChatFormatting.YELLOW));
 
         ok(source, line("Access", settings.access.label()
                 + (settings.access == ServerSettings.Access.ALLOWLIST
@@ -937,13 +944,12 @@ public final class WorldPackCommands {
     private static int cancel(CommandSourceStack source) {
         if (deny(source)) return 0;
         Path gameDir = gameDir();
-        PendingPlan plan = PendingPlan.read(gameDir);
-        if (plan == null || plan.isEmpty()) {
+        String pack = PackSwitcher.cancelPending(gameDir);
+        if (pack == null) {
             ok(source, Component.literal("Nothing is pending.").withStyle(ChatFormatting.GRAY));
             return 0;
         }
-        PendingPlan.delete(gameDir, PendingPlan.PLAN_FILE);
-        ok(source, Component.literal("Cancelled the pending switch to '" + plan.profile
+        ok(source, Component.literal("Cancelled the pending switch to '" + pack
                 + "'. The server will start with what it has now.").withStyle(ChatFormatting.GREEN));
         return 1;
     }
@@ -1892,7 +1898,7 @@ public final class WorldPackCommands {
 
     // --------------------------------------------------------------------- bits
 
-    private static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions>
+    static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions>
     suggestPacks(CommandSourceStack source, com.mojang.brigadier.suggestion.SuggestionsBuilder b) {
         return suggestNames(
                 Storage.loadProfiles(gameDir()).stream().map(p -> p.name).toList(), b);
@@ -1934,7 +1940,7 @@ public final class WorldPackCommands {
                 .findFirst().orElse(null);
     }
 
-    private static int notFound(CommandSourceStack source, String name) {
+    static int notFound(CommandSourceStack source, String name) {
         source.sendFailure(Component.literal("No pack called '" + name
                 + "'. /worldpack list shows them."));
         return 0;
@@ -2048,6 +2054,17 @@ public final class WorldPackCommands {
                     "Restart the server into another pack. Players are told before it goes down."),
             new Help("server", "/worldpack cancel", "Call off a switch that has not happened yet."),
             new Help("server", "/worldpack menu", "The same thing as a clickable menu in a chest."),
+            new Help("server", "/worldpack loader",
+                    "Which NeoForge or Forge version this server and each pack runs on."),
+            new Help("server", "/worldpack loader <pack> set <auto|host|version>",
+                    "The version a pack runs on. Auto takes the host's version when its mods accept it, "
+                            + "and finds one they accept when they do not."),
+            new Help("server", "/worldpack loader retry",
+                    "Try version changes again after this server's host refused one."),
+            new Help("mods", "/worldpack cleanup [keep|delete]",
+                    "Mods no pack needs. Keep removes them for 30 days, delete is for good."),
+            new Help("mods", "/worldpack cleanup removed", "Removed mods that can still come back."),
+            new Help("mods", "/worldpack cleanup restore <file|all>", "Puts them back."),
             new Help("server", "/worldpack agent [install [confirm]]",
                     "The startup agent. With it a switch takes one restart instead of two."),
 

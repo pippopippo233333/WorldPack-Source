@@ -117,6 +117,39 @@ public final class ModFolderScanner {
     }
 
     /**
+     * Another game's mods folder: see {@link OtherGame}. Reads what that game's own scan saved and
+     * leaves this game's caches alone, which {@link #scan} would replace with the other folder's.
+     */
+    static List<ModJar> scanElsewhere(Path gameDir) {
+        List<Path> files;
+        try (Stream<Path> all = Files.list(gameDir.resolve("mods"))) {
+            files = all.filter(p -> {
+                String name = p.getFileName().toString().toLowerCase(Locale.ROOT);
+                return name.endsWith(".jar") || name.endsWith(".jar" + PendingPlan.DISABLED_SUFFIX);
+            }).filter(Files::isRegularFile).toList();
+        } catch (IOException e) {
+            return new ArrayList<>();
+        }
+        Map<String, ModScanCache.Entry> known = ModScanCache.load(gameDir);
+        List<ModJar> out = new ArrayList<>(files.parallelStream().map(p -> {
+            String name = p.getFileName().toString();
+            boolean enabled = !name.toLowerCase(Locale.ROOT).endsWith(PendingPlan.DISABLED_SUFFIX);
+            String canonical = enabled ? name : name.substring(0, name.length() - PendingPlan.DISABLED_SUFFIX.length());
+            ModScanCache.Entry stored = null;
+            try {
+                stored = known.get(canonical + "|" + Files.size(p) + "|" + Files.getLastModifiedTime(p).toMillis());
+            } catch (IOException ignored) {
+                // Read below, like a jar never seen.
+            }
+            if (stored == null) return read(p, canonical, enabled);
+            return new ModJar(p, canonical, enabled, stored.mods(), stored.readable(), stored.logoFile(),
+                    stored.clientSideOnly(), stored.bundled() != null ? new Bundled(p, stored.bundled()) : lazyBundled(p));
+        }).toList());
+        out.sort(Comparator.comparing(j -> j.label().toLowerCase(Locale.ROOT)));
+        return out;
+    }
+
+    /**
      * The jar's contents, read only if this exact file has not been read already.
      *
      * <p>The enabled flag is not part of the key and is applied afterwards: parking a jar renames it
@@ -219,6 +252,11 @@ public final class ModFolderScanner {
                 : name.substring(0, name.length()
                         - com.example.worldpack.loader.PendingPlan.DISABLED_SUFFIX.length());
         return read(path, canonical, enabled);
+    }
+
+    /** A jar of the shared folder, which has no name for on and off: always off. */
+    static ModJar readOff(Path path) {
+        return read(path, path.getFileName().toString(), false);
     }
 
     /** Where a jar says it plugs into the loader's start, before any mod exists. */
@@ -390,6 +428,32 @@ public final class ModFolderScanner {
             }
         });
     }
+
+    /**
+     * Whether a jar is a mod for Fabric and nothing else. This loader skips it with a warning screen,
+     * unless Sinytra Connector is there to run it. Remembered as {@link #declaresLibrary} is.
+     */
+    public static boolean fabricOnly(ModJar jar) {
+        if (!jar.mods().isEmpty() || !jar.readable()) return false;
+        try {
+            Path path = jar.path();
+            return FABRIC.computeIfAbsent(jar.enabledFileName() + "|" + Files.size(path) + "|"
+                    + Files.getLastModifiedTime(path).toMillis(), k -> {
+                try (ZipFile zip = new ZipFile(path.toFile())) {
+                    return zip.getEntry("fabric.mod.json") != null && !declaresLibrary(jar)
+                            && zip.stream().noneMatch(e -> e.getName().startsWith("META-INF/services/net.neoforged.")
+                                    || e.getName().startsWith("META-INF/services/net.minecraftforge.")
+                                    || e.getName().startsWith("META-INF/services/cpw.mods."));
+                } catch (IOException e) {
+                    return false;
+                }
+            });
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private static final Map<String, Boolean> FABRIC = new java.util.concurrent.ConcurrentHashMap<>();
 
     private static final Map<String, Boolean> LIBRARY =
             new java.util.concurrent.ConcurrentHashMap<>();

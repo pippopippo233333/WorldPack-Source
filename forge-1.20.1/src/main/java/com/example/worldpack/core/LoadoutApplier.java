@@ -85,7 +85,7 @@ public final class LoadoutApplier {
         String running = PackLoader.running();
         // The common case, answered without reading any jar: Auto and nobody restarted elsewhere.
         if (PackLoader.AUTO.equals(mode) && running != null && running.equals(PackLoader.launcher())
-                && PackLoader.ranges(profile, jars, Side.CLIENT).stream()
+                && PackLoader.ranges(profile, jars, PackLoader.side()).stream()
                         .allMatch(r -> DependencyChecker.satisfies(r, running))) {
             return true;
         }
@@ -289,7 +289,17 @@ public final class LoadoutApplier {
             claimed.addAll(ids);
         }
         keepRequired(profile, jars, on, claimed);
+        // A Fabric mod has no mods.toml either, so it was kept on as a library in every pack, and
+        // the loader greeted each start with a warning about it. It is one only where Connector is.
+        if (on.stream().anyMatch(ModFolderScanner::fabricOnly) && on.stream().noneMatch(LoadoutApplier::runsFabric)) {
+            on.removeIf(ModFolderScanner::fabricOnly);
+        }
         return on;
+    }
+
+    /** Sinytra Connector, by its id for either Minecraft version. */
+    private static boolean runsFabric(ModJar jar) {
+        return jar.provides("connector") || jar.provides("connectormod");
     }
 
     /**
@@ -622,6 +632,7 @@ public final class LoadoutApplier {
         // bring the old set back: refusing here is the only point where this is still free.
         // spawnHelper is false exactly on a server - see the overload above.
         String cannotStart;
+        String serverVersion = null;
         lastNeedsLoader = null;
         lastRefusedPack = profile;
         if (spawnHelper) {
@@ -647,6 +658,15 @@ public final class LoadoutApplier {
                                 PackTransfer.Platform.current().loader()) + " " + loader.version()
                                 + ", which has to be installed first.";
             }
+        } else if (PackLoader.onServer()) {
+            PackLoader.Choice loader = PackLoader.choose(profile, jars);
+            cannotStart = ServerLoaders.refuses(gameDir, profile, loader);
+            if (cannotStart == null && !loader.ready()) {
+                // PackSwitcher installs it before it warns anybody, so this is a race, not a path.
+                cannotStart = "'" + profile.name + "' runs on another " + ServerLoaders.name()
+                        + " version, which has to be installed first. Switch again.";
+            }
+            if (cannotStart == null) serverVersion = loader.version();
         } else {
             cannotStart = DependencyChecker.platformProblem(profile, jars, Side.SERVER);
         }
@@ -654,6 +674,21 @@ public final class LoadoutApplier {
         if (cannotStart != null) {
             WorldPackMod.LOGGER.warn("Not switching to '{}': {}", profile.name, cannotStart);
             return false;
+        }
+
+        // Before any of the rest is written down: this is the step that can still say no.
+        if (serverVersion != null) {
+            com.example.worldpack.loader.ServerLoader.cancel(gameDir);
+            if (!serverVersion.equals(PackLoader.running())) {
+                String problem = com.example.worldpack.loader.ServerLoader.arm(gameDir, serverVersion, profile.name);
+                if (problem != null) {
+                    lastRefusal = problem;
+                    WorldPackMod.LOGGER.warn("Not switching to '{}': {}", profile.name, problem);
+                    return false;
+                }
+                WorldPackMod.LOGGER.info("The next start uses {} {} instead of {}", ServerLoaders.name(),
+                        serverVersion, PackLoader.running());
+            }
         }
 
         PendingPlan plan = PendingPlan.create(profile.name, worldToOpen == null ? "" : worldToOpen,
@@ -687,6 +722,7 @@ public final class LoadoutApplier {
             plan.write(gameDir);
         } catch (IOException e) {
             WorldPackMod.LOGGER.error("Could not write the pending plan - not quitting", e);
+            if (serverVersion != null) com.example.worldpack.loader.ServerLoader.cancel(gameDir);
             return false;
         }
 
@@ -755,18 +791,29 @@ public final class LoadoutApplier {
         return null;
     }
 
+    /**
+     * Starts another game once this one has closed: the other loader's, or the way back. No plan and
+     * no renames. The switch marker is not written either, so a loader-version guard still tidies
+     * this folder for the launcher's next start.
+     *
+     * @return false when the helper could not be started, and the caller must not quit
+     */
+    public static boolean startAfterExit(Path gameDir, List<String> command) {
+        if (command.isEmpty()) return false;
+        try {
+            return startHelper(gameDir, command);
+        } catch (IOException e) {
+            WorldPackMod.LOGGER.warn("Could not start the helper: {}", e.toString());
+            return false;
+        }
+    }
+
     private static boolean spawnHelper(Path gameDir, boolean allowRelaunch) {
         return spawnHelper(gameDir, allowRelaunch, null);
     }
 
     private static boolean spawnHelper(Path gameDir, boolean allowRelaunch, LoadoutProfile profile) {
         try {
-            Path self = selfJar();
-            if (self == null) {
-                WorldPackMod.LOGGER.warn("Could not locate our own jar, so no helper was started");
-                return false;
-            }
-
             List<String> relaunch = allowRelaunch && CoreConfig.autoRelaunch()
                     ? RelaunchCommand.build(memoryFor(gameDir)) : List.of();
             String loader = loaderFor(gameDir, profile);
@@ -781,13 +828,6 @@ public final class LoadoutApplier {
                 }
             }
 
-            List<String> helperCommand = new ArrayList<>(List.of(
-                    Paths.get(System.getProperty("java.home"), "bin", "java").toString(),
-                    "-cp", self.toString(),
-                    PlanRunner.class.getName(),
-                    gameDir.toAbsolutePath().toString(),
-                    Long.toString(ProcessHandle.current().pid())));
-            if (!relaunch.isEmpty()) helperCommand.add("--relaunch");
             if (allowRelaunch) {
                 // A switch or restart owns this exit: a loader-version guard, if one runs, leaves it
                 // alone. Not for parkOnExit's tidy-up, which is no switch. See LoaderGuard.
@@ -795,32 +835,49 @@ public final class LoadoutApplier {
                 Files.createDirectories(marker.getParent());
                 Files.writeString(marker, "switch\n", StandardCharsets.UTF_8);
             }
-
-            ProcessBuilder pb = new ProcessBuilder(helperCommand);
-            pb.directory(gameDir.toFile());
-            // Detach output: inheriting our streams would tie the helper to a console that is about
-            // to disappear. stdin stays a pipe because that is how the relaunch command is handed
-            // over -- it carries the session access token and must never reach disk.
-            pb.redirectOutput(ProcessBuilder.Redirect.DISCARD);
-            pb.redirectError(ProcessBuilder.Redirect.DISCARD);
-            Process helper = pb.start();
-
-            if (relaunch.isEmpty()) {
-                helper.getOutputStream().close();
-            } else {
-                try (Writer out = new OutputStreamWriter(helper.getOutputStream(), StandardCharsets.UTF_8)) {
-                    for (String arg : relaunch) {
-                        out.write(arg);
-                        out.write('\n');
-                    }
-                }
-                WorldPackMod.LOGGER.info("Automatic relaunch armed ({} argument(s))", relaunch.size());
-            }
-            return true;
+            return startHelper(gameDir, relaunch);
         } catch (Exception e) {
             WorldPackMod.LOGGER.warn("Could not start the switch helper: {}", e.toString());
             return false;
         }
+    }
+
+    /** The helper process itself, handed {@code relaunch} to run once this game is gone. */
+    private static boolean startHelper(Path gameDir, List<String> relaunch) throws IOException {
+        Path self = selfJar();
+        if (self == null) {
+            WorldPackMod.LOGGER.warn("Could not locate our own jar, so no helper was started");
+            return false;
+        }
+        List<String> helperCommand = new ArrayList<>(List.of(
+                Paths.get(System.getProperty("java.home"), "bin", "java").toString(),
+                "-cp", self.toString(),
+                PlanRunner.class.getName(),
+                gameDir.toAbsolutePath().toString(),
+                Long.toString(ProcessHandle.current().pid())));
+        if (!relaunch.isEmpty()) helperCommand.add("--relaunch");
+
+        ProcessBuilder pb = new ProcessBuilder(helperCommand);
+        pb.directory(gameDir.toFile());
+        // Detach output: inheriting our streams would tie the helper to a console that is about
+        // to disappear. stdin stays a pipe because that is how the relaunch command is handed
+        // over -- it carries the session access token and must never reach disk.
+        pb.redirectOutput(ProcessBuilder.Redirect.DISCARD);
+        pb.redirectError(ProcessBuilder.Redirect.DISCARD);
+        Process helper = pb.start();
+
+        if (relaunch.isEmpty()) {
+            helper.getOutputStream().close();
+        } else {
+            try (Writer out = new OutputStreamWriter(helper.getOutputStream(), StandardCharsets.UTF_8)) {
+                for (String arg : relaunch) {
+                    out.write(arg);
+                    out.write('\n');
+                }
+            }
+            WorldPackMod.LOGGER.info("Automatic relaunch armed ({} argument(s))", relaunch.size());
+        }
+        return true;
     }
 
     /**

@@ -99,6 +99,7 @@ public class ClientEvents {
                         + "profile switches will ask you to start the game yourself.");
             }
         }
+        com.example.worldpack.core.OtherGame.register(WorldPackMod.gameDir());
         if (backOntoThePacksVersion()) return;
         PackLoader.armGuard(WorldPackMod.gameDir());
         quickPlayIntoTheRightPack();

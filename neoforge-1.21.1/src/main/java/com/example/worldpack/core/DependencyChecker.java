@@ -37,6 +37,11 @@ public final class DependencyChecker {
     /** Provided by the game itself, so never "missing" and never togglable. */
     private static final Set<String> BUILT_IN = Set.of("minecraft", "forge", "neoforge", "java");
 
+    /** Whether that id is the game or its loader rather than a mod to get. */
+    static boolean partOfTheGame(String modId) {
+        return BUILT_IN.contains(modId) || isSelf(modId);
+    }
+
     /**
      * Whether an id has ever been this mod. Worlds played before the rename still list
      * "worldloadout" in their history, and warning that it should be re-enabled would send the
@@ -160,9 +165,9 @@ public final class DependencyChecker {
         }
 
         // A client restarts onto whichever loader version the pack needs (PackLoader), so what is
-        // worth saying is which one it runs on, and blocking only when no version can. A server's
-        // loader is its host's, so there the running version is still the one that counts.
-        if (side == Side.CLIENT) issues.addAll(loaderIssues(profile, jars));
+        // worth saying is which one it runs on, and blocking only when no version can. So does a
+        // server whose host lets it.
+        if (side == PackLoader.side()) issues.addAll(loaderIssues(profile, jars));
         else issues.addAll(platformIssues(enabled.values(), side));
         if (world != null) issues.addAll(checkSavedContent(profile, jars, world, enabled.keySet()));
 
@@ -270,12 +275,23 @@ public final class DependencyChecker {
         return issues;
     }
 
-    /** The loader version a client pack runs on, when it is not the running one, or why none can. */
+    /** The loader version a pack runs on, when it is not the running one, or why none can. */
     static List<Issue> loaderIssues(LoadoutProfile profile, List<ModJar> jars) {
         PackTransfer.Platform now = PackTransfer.Platform.current();
         if (now == null) return List.of();
         PackLoader.Choice choice = PackLoader.choose(profile, jars);
         String name = platformName(now.loader());
+        if (PackLoader.onServer()) {
+            String refused = ServerLoaders.refuses(WorldPackMod.gameDir(), profile, choice);
+            if (refused != null) return List.of(new Issue(Issue.Severity.BLOCKING, now.loader(), refused));
+            if (choice.needsList()) {
+                return List.of(new Issue(Issue.Severity.INFO, now.loader(), "Its mods refuse " + name + " "
+                        + now.loaderVersion() + ": the first switch finds and installs a version they all accept."));
+            }
+            if (choice.version() == null || choice.version().equals(now.loaderVersion())) return List.of();
+            return List.of(new Issue(Issue.Severity.INFO, now.loader(), "Runs on " + name + " " + choice.version()
+                    + " (now " + now.loaderVersion() + ")" + (choice.installed() ? "." : ", installed on the first switch.")));
+        }
         if (choice.problem() != null) {
             return List.of(new Issue(Issue.Severity.BLOCKING, now.loader(), choice.problem()));
         }

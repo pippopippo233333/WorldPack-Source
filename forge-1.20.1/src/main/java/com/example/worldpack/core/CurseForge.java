@@ -320,6 +320,7 @@ public final class CurseForge {
         String problem = null;
         try {
             Files.createDirectories(target.getParent());
+            if (SharedMods.take(hit.fileName(), hit.sha1(), target)) return null;
             // No key on the CDN request. The key authenticates a person to the API; the file host
             // does not need it, and sending a credential to a host that has no use for it is how
             // credentials end up in somebody's access log.
@@ -336,6 +337,8 @@ public final class CurseForge {
             }
 
             MessageDigest digest = MessageDigest.getInstance("SHA-1");
+            // Never over the old file: it can be a link that other instances share.
+            Files.deleteIfExists(target);
             long written = 0;
             try (InputStream in = response.body();
                  OutputStream out = Files.newOutputStream(target)) {

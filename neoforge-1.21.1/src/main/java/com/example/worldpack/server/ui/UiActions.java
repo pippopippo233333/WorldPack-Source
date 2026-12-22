@@ -110,6 +110,12 @@ public final class UiActions {
             case MODPACK_VERSIONS -> modpackVersions(viewer, gameDir, context, key);
             case CONFIG_EDIT -> configEdit(viewer, gameDir, context, key, text);
             case PROPERTIES -> properties(viewer, gameDir, context, key, secondary, text);
+            case CLEANUP -> UiBuilder.BACK.equals(key) ? UiBuilder.packs(gameDir)
+                    : key.isEmpty() ? UiBuilder.cleanup(gameDir)
+                    : UiBuilder.REMOVED.equals(key) ? UiBuilder.removed(gameDir)
+                    : UiBuilder.confirmCleanup(gameDir, UiBuilder.ALL.equals(key) ? "" : key);
+            case REMOVED -> removed(viewer, gameDir, key);
+            case CONFIRM_CLEANUP -> confirmCleanup(viewer, gameDir, context, key);
             // Never a screen anybody clicked on; a client that says so gets the home screen.
             case STATUS -> home(gameDir);
         };
@@ -137,10 +143,9 @@ public final class UiActions {
                 return UiBuilder.packs(gameDir, context);
             }
             case UiBuilder.PENDING -> {
-                PendingPlan pending = PendingPlan.read(gameDir);
-                PendingPlan.delete(gameDir, PendingPlan.PLAN_FILE);
+                String pending = PackSwitcher.cancelPending(gameDir);
                 say(viewer, "Cancelled the pending switch"
-                        + (pending == null ? "." : " to " + pending.profile + "."),
+                        + (pending == null ? "." : " to " + pending + "."),
                         ChatFormatting.GREEN);
                 return UiBuilder.packs(gameDir);
             }
@@ -148,6 +153,9 @@ public final class UiActions {
                 String open = UiBuilder.browseContext(0, "", "", "");
                 searchModpacks(viewer, open);
                 return UiBuilder.searching(open, "Asking Modrinth...");
+            }
+            case UiBuilder.CLEANUP -> {
+                return UiBuilder.cleanup(gameDir);
             }
             case UiBuilder.NEW -> {
                 return createPack(viewer, gameDir, text);
@@ -328,12 +336,30 @@ public final class UiActions {
         return UiBuilder.mods(gameDir, pack.name);
     }
 
-    /**
-     * Takes a config file into a pack, or hands it back.
-     *
-     * <p>One key for both, decided by which list the file is in right now, because the row the
-     * player clicked already said which of the two it was going to do.
-     */
+    /** Removes one shown file, or all of them. What is unneeded is worked out again first. */
+    private static Screen confirmCleanup(ServerPlayer viewer, Path gameDir, String file, String key) {
+        boolean keep = UiBuilder.KEEP.equals(key);
+        if (keep || UiBuilder.CONFIRM.equals(key)) {
+            com.example.worldpack.core.ServerCleanup.Result result =
+                    com.example.worldpack.core.ServerCleanup.remove(gameDir, file.isEmpty() ? null : file, keep);
+            if (result.problem() != null) say(viewer, result.problem(), ChatFormatting.RED);
+            say(viewer, result.said(keep), ChatFormatting.GREEN);
+        }
+        return UiBuilder.cleanup(gameDir);
+    }
+
+    private static Screen removed(ServerPlayer viewer, Path gameDir, String key) {
+        if (UiBuilder.BACK.equals(key)) return UiBuilder.cleanup(gameDir);
+        List<com.example.worldpack.core.RemovedJars.Kept> chosen = com.example.worldpack.core.RemovedJars.list(gameDir)
+                .stream().filter(k -> k.name().equals(key)).toList();
+        if (!chosen.isEmpty()) {
+            String problem = com.example.worldpack.core.RemovedJars.putBack(chosen);
+            say(viewer, problem == null ? "Put back " + key + ", switched off." : problem,
+                    problem == null ? ChatFormatting.GREEN : ChatFormatting.RED);
+        }
+        return UiBuilder.removed(gameDir);
+    }
+
     /** One click on a server setting: the next value, a typed one, or (right click) not set. */
     private static Screen properties(ServerPlayer viewer, Path gameDir, String packName, String key,
                                      boolean secondary, String text) {
@@ -341,6 +367,13 @@ public final class UiActions {
         if (pack == null) return gone(viewer, gameDir);
         if (UiBuilder.BACK.equals(key)) return UiBuilder.mods(gameDir, pack.name);
         if (UiBuilder.STATUS.equals(key)) return UiBuilder.properties(gameDir, pack.name);
+        if (UiBuilder.LOADER.equals(key)) {
+            if (text != null && !text.isBlank()) {
+                String problem = com.example.worldpack.core.ServerLoaders.set(gameDir, pack, text);
+                if (problem != null) say(viewer, problem, ChatFormatting.RED);
+            }
+            return UiBuilder.properties(gameDir, pack.name);
+        }
         // Only a key from the list: nothing off the wire becomes a key in server.properties.
         if (!com.example.worldpack.core.ServerProperties.PACK_KEYS.contains(key)) {
             return UiBuilder.properties(gameDir, pack.name);
@@ -357,6 +390,12 @@ public final class UiActions {
         return UiBuilder.properties(gameDir, pack.name);
     }
 
+    /**
+     * Takes a config file into a pack, or hands it back.
+     *
+     * <p>One key for both, decided by which list the file is in right now, because the row the
+     * player clicked already said which of the two it was going to do.
+     */
     private static Screen configs(ServerPlayer viewer, Path gameDir, String packName, String key,
                                   boolean secondary) {
         Path worldDir = worldDir(viewer);

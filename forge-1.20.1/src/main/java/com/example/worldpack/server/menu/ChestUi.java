@@ -112,8 +112,10 @@ public final class ChestUi {
             }
 
             List<Row> controls = screen.controls();
-            for (int i = 0; i < controls.size() && i < CONTROL_SLOTS.length; i++) {
-                place(menu, CONTROL_SLOTS[i], screen, controls.get(i));
+            int fit = Math.min(controls.size(), CONTROL_SLOTS.length);
+            for (int i = 0; i < fit; i++) {
+                // With more than fit, the last slot is still the last control: the way back.
+                place(menu, CONTROL_SLOTS[i], screen, controls.get(i == fit - 1 ? controls.size() - 1 : i));
             }
         });
     }

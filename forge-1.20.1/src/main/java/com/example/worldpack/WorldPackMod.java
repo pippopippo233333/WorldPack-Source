@@ -150,6 +150,10 @@ public class WorldPackMod {
     public static final String AGENT_JAR_NAME = "worldpack-agent-forge-1.20.1.jar";
 
     private static void bootServer() {
+        com.example.worldpack.core.PackLoader.forServer(gameDir());
+        com.example.worldpack.core.RemovedJars.expire(gameDir());
+        com.example.worldpack.loader.ServerLoader.Note undone = com.example.worldpack.loader.ServerLoader.note(gameDir());
+        if (undone != null) LOGGER.warn("The last version change was undone. {}", undone.text());
         // A compile-time constant, so this does not load the agent class - and it would be the
         // wrong question anyway. See WorldPackAgent.MARKER_PROPERTY for why this is not a check of
         // the JVM's command line: the flag being passed and the agent having run are different
@@ -286,7 +290,7 @@ public class WorldPackMod {
         // statement about the folder as it now is, and everything above may have changed it.
         for (com.example.worldpack.core.LoadoutProfile profile
                 : com.example.worldpack.core.Storage.loadProfiles(gameDir)) {
-            if (!profile.name.equals(state.appliedProfile)) continue;
+            if (!state.rolledBackTo.isEmpty() || !profile.name.equals(state.appliedProfile)) continue;
             com.example.worldpack.core.LoadoutApplier.recordWanted(gameDir, profile, jars);
             break;
         }
@@ -326,6 +330,13 @@ public class WorldPackMod {
             String problem = ServerProperties.write(gameDir, ServerProperties.LEVEL_NAME,
                     snapshot.level());
             if (problem != null) failures.add(ServerProperties.FILE + " (" + problem + ")");
+        }
+
+        // The agent holds mods/ to what was last written down for it, and that is the pack that has
+        // just failed: left there, the next start would switch it on again.
+        var wanted = com.example.worldpack.loader.WantedJars.read(gameDir);
+        if (wanted != null) {
+            com.example.worldpack.loader.WantedJars.write(gameDir, snapshot.profile(), snapshot.jars());
         }
 
         state.rolledBackTo = snapshot.profile();

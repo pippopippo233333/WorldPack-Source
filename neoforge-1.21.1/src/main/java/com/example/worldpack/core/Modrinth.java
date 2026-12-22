@@ -1330,6 +1330,7 @@ public final class Modrinth {
         }, 5, 5, java.util.concurrent.TimeUnit.SECONDS);
         try {
             Files.createDirectories(target.getParent());
+            if (SharedMods.take(hit.fileName(), hit.sha1(), target)) return null;
             HttpRequest request = HttpRequest.newBuilder(URI.create(hit.url()))
                     .header("User-Agent", USER_AGENT)
                     .timeout(TIMEOUT)
@@ -1343,6 +1344,8 @@ public final class Modrinth {
 
             MessageDigest digest = MessageDigest.getInstance("SHA-1");
             long size = response.headers().firstValueAsLong("Content-Length").orElse(hit.size());
+            // Never over the old file: it can be a link that other instances share.
+            Files.deleteIfExists(target);
             long written = 0;
             long told = 0;
             try (InputStream in = response.body();

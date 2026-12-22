@@ -5,6 +5,7 @@ import com.example.worldpack.client.Icons;
 import com.example.worldpack.core.LoadoutApplier;
 import com.example.worldpack.core.Groups;
 import com.example.worldpack.core.LoadoutProfile;
+import com.example.worldpack.core.OtherGame;
 import com.example.worldpack.core.PackConfigs;
 import com.example.worldpack.core.ModFolderScanner;
 import com.example.worldpack.core.ModJar;
@@ -55,10 +56,25 @@ public class PackListScreen extends Screen implements DiskBackedScreen {
     private final Screen parent;
 
     /** One tile: a pack, or with {@code pack == null} the worlds that belong to no pack. */
-    record PackTile(LoadoutProfile pack) {
+    record PackTile(LoadoutProfile pack, Elsewhere from) {
+        PackTile(LoadoutProfile pack) {
+            this(pack, null);
+        }
+
+        /** Whether the pack is in another instance. */
+        boolean other() {
+            return this.from != null;
+        }
+
         String key() {
+            // Two instances can have a pack of the same name.
+            if (other()) return "o:" + this.from.place().folder() + ":" + this.pack.name.toLowerCase(Locale.ROOT);
             return this.pack == null ? "\u0000none" : "p:" + this.pack.name.toLowerCase(Locale.ROOT);
         }
+    }
+
+    /** Another instance, its packs, and how many worlds each has: see {@link OtherGame}. */
+    record Elsewhere(OtherGame.Place place, List<LoadoutProfile> packs, Map<String, Integer> worlds) {
     }
 
     static final int TILE_W = 84;
@@ -95,6 +111,8 @@ public class PackListScreen extends Screen implements DiskBackedScreen {
     /** How many worlds sit in each pack, keyed lowercase; used for the second line of a row. */
     private final Map<String, Integer> worldCounts = new HashMap<>();
     private int unassignedWorlds;
+    /** Every other instance that has packs. */
+    private List<Elsewhere> elsewhere = List.of();
 
     public PackListScreen(Screen parent) {
         super(Component.translatable("worldpack.packs.title"));
@@ -116,7 +134,7 @@ public class PackListScreen extends Screen implements DiskBackedScreen {
 
                     @Override
                     public boolean canDrag(PackTile item) {
-                        return item.pack() != null && PackListScreen.this.search.isBlank();
+                        return item.pack() != null && !item.other() && PackListScreen.this.search.isBlank();
                     }
 
                     @Override
@@ -168,6 +186,26 @@ public class PackListScreen extends Screen implements DiskBackedScreen {
                 .tooltip(net.minecraft.client.gui.components.Tooltip.create(
                         Component.translatable("worldpack.content.button_tip")))
                 .build());
+
+        // Under it, about the instance's files too. Narrower when the search box would be in the way.
+        addRenderableWidget(Button.builder(Component.translatable("worldpack.clean.button"),
+                        b -> this.minecraft.setScreen(new CleanModsScreen(this)))
+                .bounds(4, 26, Math.min(104, this.width / 2 - 108), 20)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(
+                        Component.translatable("worldpack.clean.button_tip")))
+                .build());
+
+        // Beside the help button for the same reason: it leaves this instance's packs altogether.
+        OtherGame.Game other = OtherGame.other();
+        if (other != null) {
+            addRenderableWidget(Button.builder(Component.literal(
+                                    com.example.worldpack.core.DependencyChecker.platformName(other.loader().id())),
+                            b -> this.minecraft.setScreen(new OtherGameScreen(this, other)))
+                    .bounds(this.width - 98, 4, 70, 20)
+                    .tooltip(net.minecraft.client.gui.components.Tooltip.create(
+                            Component.translatable("worldpack.other_game.tip", other.label())))
+                    .build());
+        }
 
         this.board.setBounds(8, 48, this.width - 8, this.height - 102);
 
@@ -244,6 +282,13 @@ public class PackListScreen extends Screen implements DiskBackedScreen {
         this.jars = ModFolderScanner.scan(gameDir);
         this.packs = new ArrayList<>(Storage.loadProfiles(gameDir));
 
+        List<Elsewhere> found = new ArrayList<>();
+        for (OtherGame.Place place : OtherGame.everywhere(gameDir)) {
+            List<LoadoutProfile> theirs = OtherGame.packs(place.folder());
+            if (!theirs.isEmpty()) found.add(new Elsewhere(place, theirs, OtherGame.worlds(place.folder())));
+        }
+        this.elsewhere = found;
+
         this.loadedCache.clear();
         for (LoadoutProfile p : this.packs) {
             this.loadedCache.put(p.name.toLowerCase(Locale.ROOT),
@@ -277,14 +322,14 @@ public class PackListScreen extends Screen implements DiskBackedScreen {
             WorldPackMod.LOGGER.error("Could not count worlds per pack", e);
         }
 
-        TreeSet<String> found = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        TreeSet<String> paths = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         for (LoadoutProfile p : this.packs) {
             String path = p.groupPath();
-            if (!path.isEmpty()) found.add(path);
+            if (!path.isEmpty()) paths.add(path);
         }
         // Expanded so that every folder on the way to a group counts as a group in its own right;
         // otherwise a filter could never stop at "Modded" when the only pack is in "Modded/Magic".
-        this.groups = Groups.expand(found);
+        this.groups = Groups.expand(paths);
 
         // Said out loud when it is slow enough to be felt. This screen has been the source of two
         // separate performance problems, and both were found by measuring rather than guessing.
@@ -317,6 +362,9 @@ public class PackListScreen extends Screen implements DiskBackedScreen {
         if (!q.isEmpty()) {
             List<PackTile> found = new ArrayList<>();
             for (LoadoutProfile p : ordered) if (matches(q, p)) found.add(new PackTile(p));
+            for (Elsewhere e : this.elsewhere) {
+                for (LoadoutProfile p : e.packs()) if (matches(q, p)) found.add(new PackTile(p, e));
+            }
             sections.add(new TileBoard.Section<>("search", Component.translatable("worldpack.tiles.results"),
                     Component.translatable("worldpack.tiles.count_packs", found.size()), found, false,
                     Component.translatable("worldpack.tiles.no_match")));
@@ -351,6 +399,18 @@ public class PackListScreen extends Screen implements DiskBackedScreen {
                     onlySubgroups ? null : Component.translatable("worldpack.tiles.count_packs", e.getValue().size()),
                     e.getValue(), true, onlySubgroups ? null : Component.empty()));
         }
+        // The other instances', last and a row each: opening one restarts into that instance, and they
+        // are arranged there, so nothing is dragged in or out.
+        for (Elsewhere e : this.elsewhere) {
+            List<PackTile> theirs = new ArrayList<>();
+            for (LoadoutProfile p : e.packs()) theirs.add(new PackTile(p, e));
+            String name = e.place().name();
+            String label = e.place().game().label();
+            sections.add(new TileBoard.Section<>("\u0000" + e.place().folder(),
+                    Component.literal(name.equalsIgnoreCase(label) ? name : name + " (" + label + ")"),
+                    Component.translatable("worldpack.tiles.count_packs", theirs.size()), theirs, false,
+                    Component.empty()));
+        }
         this.board.setSections(sections);
         updateButtons();
     }
@@ -379,7 +439,7 @@ public class PackListScreen extends Screen implements DiskBackedScreen {
         List<String> order = new ArrayList<>();
         for (TileBoard.Section<PackTile> s : this.board.sections()) {
             List<PackTile> items = new ArrayList<>(s.items());
-            items.removeIf(t -> t.pack() == null || t.key().equals(item.key()));
+            items.removeIf(t -> t.pack() == null || t.other() || t.key().equals(item.key()));
             if (s == to) items.add(Math.min(index, items.size()), item);
             for (PackTile t : items) order.add(t.pack().name);
         }
@@ -401,8 +461,19 @@ public class PackListScreen extends Screen implements DiskBackedScreen {
                 // Aqua marks a pack shipped by the modpack, which cannot be edited in place.
                 : Component.literal(pack.name).withStyle(pack.readOnly ? ChatFormatting.AQUA : ChatFormatting.WHITE);
         line(g, name, x + 3, y + ICON + 6, w - 6, 0xFFFFFF);
-        line(g, contentsLine(pack), x + 3, y + ICON + 16, w - 6, 0x808080);
-        line(g, statusTag(pack), x + 3, y + ICON + 26, w - 6, 0xFFFFFF);
+        line(g, item.other() ? otherContents(item) : contentsLine(pack), x + 3, y + ICON + 16, w - 6, 0x808080);
+        line(g, item.other() ? otherTag(item) : statusTag(pack), x + 3, y + ICON + 26, w - 6, 0xFFFFFF);
+    }
+
+    private static Component otherContents(PackTile item) {
+        return Component.translatable("worldpack.packs.line", item.pack().enabledMods.size(),
+                item.from().worlds().getOrDefault(item.pack().name.toLowerCase(Locale.ROOT), 0));
+    }
+
+    /** Which game the pack is for, where this instance's packs say whether they are loaded. */
+    private static Component otherTag(PackTile item) {
+        return Component.literal(com.example.worldpack.core.DependencyChecker.platformName(
+                item.from().place().game().loader().id())).withStyle(ChatFormatting.LIGHT_PURPLE);
     }
 
     /** One line of a tile, cut to its width. */
@@ -460,15 +531,19 @@ public class PackListScreen extends Screen implements DiskBackedScreen {
         return this.board == null ? null : this.board.selected();
     }
 
-    /** The selected pack; null when nothing, or the worlds-without-a-pack tile, is selected. */
+    /** The selected pack of this game; null for another instance's and the worlds-without-a-pack tile. */
     private LoadoutProfile selectedPack() {
         PackTile t = selectedTile();
-        return t == null ? null : t.pack();
+        return t == null || t.other() ? null : t.pack();
     }
 
     private void openPack() {
         PackTile t = selectedTile();
         if (t == null) return;
+        if (t.other()) {
+            this.minecraft.setScreen(new OtherGameScreen(this, t.from().place(), t.pack()));
+            return;
+        }
         this.minecraft.setScreen(new WorldPackScreen(this, t.pack()));
     }
 
@@ -662,7 +737,7 @@ public class PackListScreen extends Screen implements DiskBackedScreen {
     public void updateButtons() {
         PackTile selected = selectedTile();
         boolean any = selected != null;
-        boolean realPack = any && selected.pack() != null;
+        boolean realPack = any && selected.pack() != null && !selected.other();
         boolean editable = realPack && !selected.pack().readOnly;
 
         if (this.openButton != null) this.openButton.active = any;

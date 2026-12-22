@@ -30,8 +30,9 @@ import java.util.List;
  * WorldPack restart as {@code -Dworldpack.launcherLoader} the way {@link PackMemory} carries the
  * launcher's memory: after a restart onto another version, the running one is no longer it.
  *
- * <p>Client only. A server's loader version belongs to its host; the server path keeps refusing a
- * pack its loader cannot start, as before.
+ * <p>On a dedicated server ({@link #forServer}) the same three choices apply, with the host in the
+ * launcher's place: its version is the one the host starts, and {@link ServerLoaders} installs and
+ * starts another. Where a host does not allow that, a pack needing it is refused as before.
  */
 public final class PackLoader {
 
@@ -63,7 +64,23 @@ public final class PackLoader {
         }
     }
 
+    /** The server's folder, or null on a client. */
+    private static volatile Path server;
+
     private PackLoader() {
+    }
+
+    /** Called once by a dedicated server, before any pack is looked at. */
+    public static void forServer(Path gameDir) {
+        server = gameDir;
+    }
+
+    public static boolean onServer() {
+        return server != null;
+    }
+
+    static Side side() {
+        return onServer() ? Side.SERVER : Side.CLIENT;
     }
 
     /** The version the game is running now. */
@@ -72,8 +89,10 @@ public final class PackLoader {
         return now == null ? null : now.loaderVersion();
     }
 
-    /** The version the launcher starts, whatever WorldPack restarted into since. */
+    /** The version the launcher (or a server's host) starts, whatever WorldPack restarted into since. */
     public static String launcher() {
+        Path host = server;
+        if (host != null) return com.example.worldpack.loader.ServerLoader.host(host, running());
         String carried = System.getProperty(LAUNCHER_PROPERTY);
         return carried != null && !carried.isBlank() ? carried : running();
     }
@@ -91,8 +110,12 @@ public final class PackLoader {
     /** The same, each range with the names of the mods that ask for it. */
     public static Map<String, List<String>> who(LoadoutProfile profile, List<ModJar> jars, Side side) {
         PackTransfer.Platform now = PackTransfer.Platform.current();
+        return now == null ? new LinkedHashMap<>() : who(profile, jars, side, now.loader());
+    }
+
+    /** The same for a named loader, for a pack of the other one: see {@link OtherGame}. */
+    static Map<String, List<String>> who(LoadoutProfile profile, List<ModJar> jars, Side side, String loaderId) {
         Map<String, List<String>> out = new LinkedHashMap<>();
-        if (now == null) return out;
         for (ModJar jar : LoadoutApplier.resolve(profile, jars)) {
             if (!jar.readable()) continue;
             List<ModEntry> mods = new ArrayList<>(jar.mods());
@@ -100,7 +123,7 @@ public final class PackLoader {
             for (ModEntry mod : mods) {
                 for (ModDependency dep : mod.dependencies()) {
                     if (dep.kind() != ModDependency.Kind.REQUIRED || !dep.appliesTo(side)) continue;
-                    if (!dep.modId().equals(now.loader())) continue;
+                    if (!dep.modId().equals(loaderId)) continue;
                     if (dep.versionRange() == null || dep.versionRange().isBlank()) continue;
                     String name = mod.displayName() == null || mod.displayName().isBlank() ? mod.modId() : mod.displayName();
                     List<String> names = out.computeIfAbsent(dep.versionRange(), r -> new ArrayList<>());
@@ -116,7 +139,10 @@ public final class PackLoader {
      * that need ones it refuses. Ranges alone say nothing to a player; two names say what to decide.
      */
     public static String explain(Map<String, List<String>> who, List<String> available) {
-        LoaderVersions.Loader loader = loader();
+        return explain(who, available, loader());
+    }
+
+    private static String explain(Map<String, List<String>> who, List<String> available, LoaderVersions.Loader loader) {
         String name = loader == null ? "loader" : DependencyChecker.platformName(loader.id());
         if (available.isEmpty()) {
             return "No " + name + " version is accepted by every mod: they ask for "
@@ -220,17 +246,20 @@ public final class PackLoader {
 
     /** What the pack would run on, from what is on disk: never touches the network. */
     public static Choice choose(LoadoutProfile profile, List<ModJar> jars) {
-        return choose(profile, who(profile, jars, Side.CLIENT), cachedVersions());
+        return choose(profile, who(profile, jars, side()), cachedVersions());
     }
 
     /** The same, given the version list - which is what lets a screen's worker fetch it first. */
     public static Choice choose(LoadoutProfile profile, Map<String, List<String>> who, List<String> available) {
+        return choose(profile, who, available, loader(), minecraft(), running(), launcher());
+    }
+
+    /** The same for any game: the loader, its Minecraft, and the versions it is started with. */
+    static Choice choose(LoadoutProfile profile, Map<String, List<String>> who, List<String> available,
+                         LoaderVersions.Loader loader, String minecraft, String running, String launcher) {
         List<String> ranges = List.copyOf(who.keySet());
-        LoaderVersions.Loader loader = loader();
-        String running = running();
         if (loader == null || running == null) return new Choice(running, true, who, null, false);
         String mode = profile.loaderVersion == null ? AUTO : profile.loaderVersion.trim();
-        String launcher = launcher();
 
         String version;
         if (LAUNCHER.equals(mode)) version = launcher;
@@ -239,15 +268,21 @@ public final class PackLoader {
         else {
             if (available.isEmpty()) return new Choice(null, false, who, null, true);
             version = LoaderVersions.newestAccepting(available, ranges);
-            if (version == null) return new Choice(null, false, who, explain(who, available), false);
+            if (version == null) return new Choice(null, false, who, explain(who, available, loader), false);
         }
         if (!accepts(ranges, version)) {
             return new Choice(version, false, who, "'" + profile.name + "' is set to run on "
                     + DependencyChecker.platformName(loader.id()) + " " + version + ", and its mods ask for "
                     + String.join(" and ", readable(ranges)) + ". Set it to Auto in the pack's settings.", false);
         }
-        return new Choice(version, version.equals(running) || LoaderInstall.installed(loader, version, minecraft()),
+        return new Choice(version, version.equals(running) || isInstalled(loader, version, minecraft),
                 who, null, false);
+    }
+
+    private static boolean isInstalled(LoaderVersions.Loader loader, String version, String minecraft) {
+        Path host = server;
+        return host != null ? com.example.worldpack.loader.ServerLoader.installed(host, version)
+                : LoaderInstall.installed(loader, version, minecraft);
     }
 
     private static boolean accepts(List<String> ranges, String version) {
@@ -392,7 +427,9 @@ public final class PackLoader {
 
     private static Path listFile() {
         LoaderVersions.Loader loader = loader();
-        return LoaderInstall.root().resolve((loader == null ? "loader" : loader.id()) + "-" + minecraft() + ".txt");
+        Path host = server;
+        Path folder = host != null ? com.example.worldpack.loader.ServerLoader.dir(host) : LoaderInstall.root();
+        return folder.resolve((loader == null ? "loader" : loader.id()) + "-" + minecraft() + ".txt");
     }
 
     /** The loader's version list as last fetched, or empty. */

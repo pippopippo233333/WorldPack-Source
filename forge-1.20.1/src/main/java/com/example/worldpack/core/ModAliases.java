@@ -66,6 +66,24 @@ public final class ModAliases {
     private ModAliases() {
     }
 
+    private static final ThreadLocal<Path> ELSEWHERE = new ThreadLocal<>();
+
+    /**
+     * Runs something about another instance's packs with that instance's aliases. Which jar a pack
+     * means is asked deep inside code that knows only the running game; answered with the wrong
+     * table, a renamed mod would look as if no pack wanted it.
+     */
+    static <T> T in(Path folder, java.util.function.Supplier<T> work) {
+        Path before = ELSEWHERE.get();
+        ELSEWHERE.set(folder);
+        try {
+            return work.get();
+        } finally {
+            if (before == null) ELSEWHERE.remove();
+            else ELSEWHERE.set(before);
+        }
+    }
+
     public static Path file(Path gameDir) {
         return gameDir.resolve(PendingPlan.DIR).resolve(FILE);
     }
@@ -82,7 +100,8 @@ public final class ModAliases {
     /** The id standing for {@code id}'s group, or {@code id} itself when it has no aliases. */
     public static String canonical(Path gameDir, String id) {
         String key = id.toLowerCase(Locale.ROOT);
-        return load(gameDir).getOrDefault(key, key);
+        Path elsewhere = ELSEWHERE.get();
+        return load(elsewhere == null ? gameDir : elsewhere).getOrDefault(key, key);
     }
 
     /**

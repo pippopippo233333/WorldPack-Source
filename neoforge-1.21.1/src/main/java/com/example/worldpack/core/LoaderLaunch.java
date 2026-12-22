@@ -89,16 +89,21 @@ public final class LoaderLaunch {
     }
 
     static Target read(Path versionFile) {
+        return read(versionFile, Map.of());
+    }
+
+    /** The same, with values for placeholders only a whole command needs: see {@link OtherGame}. */
+    static Target read(Path versionFile, Map<String, String> values) {
         try {
             JsonObject json = JsonParser.parseString(Files.readString(versionFile, StandardCharsets.UTF_8))
                     .getAsJsonObject();
             Path root = versionFile.getParent().getParent().getParent();
             Path libraries = root.resolve("libraries");
             String id = json.get("id").getAsString();
-            Map<String, String> fill = Map.of(
-                    "${library_directory}", libraries.toString(),
-                    "${classpath_separator}", File.pathSeparator,
-                    "${version_name}", id);
+            Map<String, String> fill = new LinkedHashMap<>(values);
+            fill.put("${library_directory}", libraries.toString());
+            fill.put("${classpath_separator}", File.pathSeparator);
+            fill.putIfAbsent("${version_name}", id);
 
             Map<String, Path> libs = new LinkedHashMap<>();
             for (JsonElement raw : json.getAsJsonArray("libraries")) {
@@ -217,7 +222,7 @@ public final class LoaderLaunch {
     }
 
     /** Launcher library rules, for this operating system. */
-    private static boolean allowed(JsonArray rules) {
+    static boolean allowed(JsonArray rules) {
         if (rules == null || rules.isEmpty()) return true;
         String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
         String me = os.contains("win") ? "windows" : os.contains("mac") ? "osx" : "linux";

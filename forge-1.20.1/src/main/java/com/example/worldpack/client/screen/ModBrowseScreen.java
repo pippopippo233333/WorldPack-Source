@@ -151,9 +151,15 @@ public class ModBrowseScreen extends Screen {
         addRenderableWidget(Button.builder(Component.translatable("worldpack.elsewhere.button"),
                         b -> this.minecraft.setScreen(new GetElsewhereScreen(this,
                                 this.searchBox.getValue(), GetElsewhereScreen.Target.MOD)))
-                .bounds(this.width / 2 - 154, this.height - 28, 150, 20).build());
+                .bounds(this.width / 2 - 154, this.height - 28, 100, 20).build());
+        addRenderableWidget(Button.builder(Component.translatable("worldpack.shared.button"),
+                        b -> this.minecraft.setScreen(new SharedModsScreen(this, this.parent)))
+                .bounds(this.width / 2 - 50, this.height - 28, 100, 20)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(
+                        Component.translatable("worldpack.shared.button_tip")))
+                .build());
         addRenderableWidget(Button.builder(CommonComponents.GUI_BACK, b -> onClose())
-                .bounds(this.width / 2 + 4, this.height - 28, 150, 20).build());
+                .bounds(this.width / 2 + 54, this.height - 28, 100, 20).build());
 
         if (this.versionsOf != null && this.versions != null) this.list.setVersions(this.versions);
         else if (this.results != null) {

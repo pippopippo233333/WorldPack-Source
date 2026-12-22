@@ -437,6 +437,7 @@ public class ProfileEditScreen extends Screen {
     }
 
     boolean isEnabled(ModJar jar) {
+        if (ModFolderScanner.fabricOnly(jar)) return this.loading.contains(jar);
         return LoadoutApplier.isProtected(jar) || this.working.wants(jar);
     }
 

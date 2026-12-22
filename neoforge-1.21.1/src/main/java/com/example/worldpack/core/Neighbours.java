@@ -130,9 +130,13 @@ public final class Neighbours {
         Map<String, Path> found = new LinkedHashMap<>();
         if (wanted.isEmpty()) return found;
 
-        for (Path instance : instances(gameDir)) {
+        List<Path> places = new ArrayList<>();
+        for (Path instance : instances(gameDir)) places.add(instance.resolve("mods"));
+        // Last: what is only in the shared folder is an old build as often as not.
+        Path shared = SharedMods.dir(OtherGame.game(gameDir));
+        if (Files.isDirectory(shared)) places.add(shared);
+        for (Path mods : places) {
             if (wanted.isEmpty()) break;
-            Path mods = instance.resolve("mods");
             List<Path> candidates = new ArrayList<>();
             try (Stream<Path> files = Files.list(mods)) {
                 for (Path file : files.toList()) {
@@ -145,7 +149,7 @@ public final class Neighbours {
                     candidates.add(file);
                 }
             } catch (IOException | RuntimeException e) {
-                WorldPackMod.LOGGER.debug("Could not read the mods in {}: {}", instance,
+                WorldPackMod.LOGGER.debug("Could not read the mods in {}: {}", mods,
                         e.toString());
                 continue;
             }

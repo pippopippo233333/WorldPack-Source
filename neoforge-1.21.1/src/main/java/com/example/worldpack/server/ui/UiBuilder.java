@@ -1,6 +1,11 @@
 package com.example.worldpack.server.ui;
 
 import com.example.worldpack.agent.WorldPackAgent;
+import com.example.worldpack.core.PackLoader;
+import com.example.worldpack.core.RemovedJars;
+import com.example.worldpack.core.ServerCleanup;
+import com.example.worldpack.core.ServerLoaders;
+import com.example.worldpack.core.UnusedJars;
 import com.example.worldpack.core.DependencyChecker;
 import com.example.worldpack.core.Issue;
 import com.example.worldpack.core.Groups;
@@ -94,6 +99,12 @@ public final class UiBuilder {
     public static final String CONFIGS = "configs";
     /** The mods screen's way into the pack's server.properties settings. */
     public static final String PROPERTIES = "!props";
+    /** On that screen: the loader version the pack runs on. */
+    public static final String LOADER = "!loader";
+    /** From the pack list to the jars no pack needs, and what can be done with them. */
+    public static final String CLEANUP = "!cleanup";
+    public static final String REMOVED = "!removed";
+    public static final String KEEP = "!keep";
     /** The pack's one-line description, typed. */
     public static final String DESCRIBE = "describe";
     /** The folder a pack sits in, typed. Blank or "none" takes it out. */
@@ -223,6 +234,11 @@ public final class UiBuilder {
                         Line.of("You will be asked for a name.", Colour.GRAY)),
                 true, false).asking("Name the new pack", ""));
 
+        b.control(Row.of(CLEANUP, Icon.DELETE, "Clean up mods", Colour.WHITE, List.of(
+                        Line.of("Mod files that no pack needs.", Colour.GRAY),
+                        Line.of("Shows them first, and asks before deleting.", Colour.DARK_GRAY)),
+                true, false));
+
         b.control(status(settings, packs.size()));
         b.control(Row.of(CLOSE, Icon.CLOSE, "Close", Colour.RED, List.of(), true, false));
         return b.build();
@@ -243,6 +259,9 @@ public final class UiBuilder {
         lore.add(Line.of(noWorld ? "No world yet" : "World: " + pack.serverWorld,
                 noWorld ? Colour.RED : Colour.GRAY));
 
+        List<String> notes = issues.stream().filter(i -> i.severity() == Issue.Severity.INFO).map(Issue::message).toList();
+        for (String note : notes) lore.add(Line.of(note, Colour.GRAY));
+
         boolean canSwitch = !live && !blocked;
         if (live) {
             lore.add(Line.of("This is what the server is running.", Colour.GREEN));
@@ -254,8 +273,8 @@ public final class UiBuilder {
                 lore.add(Line.of("  " + i.message(), Colour.RED));
             }
         } else {
-            if (!issues.isEmpty()) {
-                lore.add(Line.of(issues.size() + " warning(s) - /worldpack info "
+            if (issues.size() > notes.size()) {
+                lore.add(Line.of(issues.size() - notes.size() + " warning(s) - /worldpack info "
                         + com.mojang.brigadier.arguments.StringArgumentType.escapeIfRequired(pack.name),
                         Colour.YELLOW));
             }
@@ -801,6 +820,7 @@ public final class UiBuilder {
         if (pack == null) return null;
         boolean live = com.example.worldpack.core.PackProperties.isLive(gameDir, pack);
         UiModel.Builder b = new UiModel.Builder(Kind.PROPERTIES, pack.name, pack.name + " - server settings");
+        b.row(loaderRow(gameDir, pack));
         for (String key : ServerProperties.PACK_KEYS) {
             String mine = pack.serverProperties == null ? null : pack.serverProperties.get(key);
             String now = ServerProperties.read(gameDir, key, "absent");
@@ -833,6 +853,92 @@ public final class UiBuilder {
         return b.build();
     }
 
+    /** The loader version a pack runs on, typed: auto, host, or a version. */
+    private static Row loaderRow(Path gameDir, LoadoutProfile pack) {
+        PackLoader.Choice choice = PackLoader.choose(pack, ModFolderScanner.scan(gameDir));
+        String set = ServerLoaders.setting(pack);
+        String refused = ServerLoaders.refuses(gameDir, pack, choice);
+        List<Line> lore = new ArrayList<>();
+        if (refused != null) {
+            for (String line : wrap(refused, 60, 5)) lore.add(Line.of(line, Colour.RED));
+        } else {
+            lore.add(Line.of(choice.version() == null ? "Finds a version its mods accept on the first switch."
+                    : "Runs on " + choice.version() + (choice.installed() ? "" : ", installed on the first switch"), Colour.GRAY));
+        }
+        lore.add(Line.of("This server runs " + PackLoader.running() + "; its host starts " + PackLoader.launcher() + ".",
+                Colour.DARK_GRAY));
+        lore.add(pack.readOnly ? Line.of("This is a preset. Copy it to edit.", Colour.GOLD)
+                : Line.of("Click to type auto, host or a version.", Colour.YELLOW));
+        Row row = Row.of(LOADER, refused == null ? Icon.UPDATE : Icon.PACK_BLOCKED, ServerLoaders.name() + " version: " + set,
+                refused == null ? Colour.WHITE : Colour.RED, lore, !pack.readOnly, false);
+        return pack.readOnly ? row : row.asking("auto, host or a version", set);
+    }
+
+    /** The jars no pack needs, biggest first. */
+    public static Screen cleanup(Path gameDir) {
+        UiModel.Builder b = new UiModel.Builder(Kind.CLEANUP, "", "Clean up mods");
+        List<UnusedJars.Item> spare = ServerCleanup.show(gameDir);
+        for (UnusedJars.Item item : spare) {
+            List<Line> lore = new ArrayList<>();
+            lore.add(Line.of(ServerCleanup.readable(item.size()) + ". No pack needs it.", Colour.GRAY));
+            if (item.instead() != null) {
+                lore.add(Line.of("Packs use " + item.instead().enabledFileName(), Colour.DARK_GRAY));
+            }
+            lore.add(Line.of("Click to remove it. Asks first.", Colour.YELLOW));
+            b.row(Row.of(item.jar().fileName(), Icon.MOD_OFF, item.jar().label(), Colour.WHITE, lore, true, false)
+                    .withLogo(item.jar().fileName()));
+        }
+        if (spare.isEmpty()) {
+            b.row(Row.label("", Icon.INFO, "Every mod here is needed by a pack", Colour.GREEN, List.of()));
+        } else {
+            b.control(Row.of(ALL, Icon.DELETE, "Remove all " + spare.size(), Colour.RED, List.of(
+                            Line.of(ServerCleanup.readable(ServerCleanup.size(spare)), Colour.GRAY),
+                            Line.of("Asks first.", Colour.YELLOW)),
+                    true, false));
+        }
+        int kept = RemovedJars.list(gameDir).size();
+        if (kept > 0) {
+            b.control(Row.of(REMOVED, Icon.MOD_OFF, "Removed mods (" + kept + ")", Colour.WHITE, List.of(
+                    Line.of("They can still come back.", Colour.GRAY)), true, false));
+        }
+        b.control(Row.of(BACK, Icon.BACK, "Back to packs", Colour.WHITE, List.of(), true, false));
+        return b.build();
+    }
+
+    /** Jars that were removed and kept: a click puts one back. */
+    public static Screen removed(Path gameDir) {
+        UiModel.Builder b = new UiModel.Builder(Kind.REMOVED, "", "Removed mods");
+        List<RemovedJars.Kept> kept = RemovedJars.list(gameDir);
+        for (RemovedJars.Kept k : kept) {
+            b.row(Row.of(k.name(), Icon.MOD_OFF, k.name(), Colour.WHITE, List.of(
+                    Line.of(ServerCleanup.readable(k.size()) + ". " + k.left() + ".", Colour.GRAY),
+                    Line.of("Click to put it back, switched off.", Colour.YELLOW)), true, false));
+        }
+        if (kept.isEmpty()) b.row(Row.label("", Icon.INFO, "Nothing to put back", Colour.GRAY, List.of()));
+        b.control(Row.of(BACK, Icon.BACK, "Back to clean up", Colour.WHITE, List.of(), true, false));
+        return b.build();
+    }
+
+    /** @param file one file name, or empty for every one the list showed */
+    public static Screen confirmCleanup(Path gameDir, String file) {
+        List<UnusedJars.Item> chosen = ServerCleanup.unneeded(gameDir).stream()
+                .filter(i -> file.isEmpty() || i.jar().fileName().equals(file)).toList();
+        if (chosen.isEmpty()) return cleanup(gameDir);
+        String what = chosen.size() == 1 ? chosen.get(0).jar().label() : chosen.size() + " mods";
+        UiModel.Builder b = new UiModel.Builder(Kind.CONFIRM_CLEANUP, file, "Remove " + what + "?");
+        b.row(Row.label("", Icon.MOD_OFF, what, Colour.GOLD, List.of(
+                Line.of(ServerCleanup.readable(ServerCleanup.size(chosen)), Colour.GRAY),
+                Line.of("No pack needs " + (chosen.size() == 1 ? "it." : "them."), Colour.GRAY))));
+        b.control(Row.of(CONFIRM, Icon.DELETE, "Delete now", Colour.RED, List.of(
+                Line.of("Frees the space. This cannot be undone.", Colour.RED),
+                Line.of("A mod you added by hand may be hard to find again.", Colour.YELLOW)), true, false));
+        b.control(Row.of(KEEP, Icon.MOD_OFF, "Keep for " + RemovedJars.DAYS + " days", Colour.YELLOW, List.of(
+                Line.of("Out of mods/, and you can put it back.", Colour.GRAY),
+                Line.of("Deleted by itself after that.", Colour.GRAY)), true, false));
+        b.control(Row.of(CANCEL, Icon.CANCEL, "Cancel", Colour.GREEN, List.of(), true, false));
+        return b.build();
+    }
+
     // ----------------------------------------------------------------- confirms
 
     /**
@@ -852,6 +958,7 @@ public final class UiBuilder {
         b.row(Row.label(pack.name, Icon.PACK, pack.name, Colour.GOLD, List.of(
                 Line.of(pack.enabledMods.size() + " mod(s)", Colour.GRAY),
                 Line.of("World: " + pack.serverWorld, Colour.GRAY),
+                versionLine(pack, ModFolderScanner.scan(gameDir)),
                 Line.of("The server saves, kicks everyone, and stops.", Colour.GRAY),
                 Line.of(seconds > 0 ? "Players get " + seconds + " seconds of warning."
                         : "Nobody else is online, so it happens now.", Colour.GRAY),
@@ -860,6 +967,14 @@ public final class UiBuilder {
                 true, false));
         b.control(Row.of(CANCEL, Icon.CANCEL, "Cancel", Colour.RED, List.of(), true, false));
         return b.build();
+    }
+
+    private static Line versionLine(LoadoutProfile pack, List<ModJar> jars) {
+        PackLoader.Choice choice = PackLoader.choose(pack, jars);
+        String name = ServerLoaders.name();
+        if (choice.version() == null) return Line.of(name + ": finds and installs another version first.", Colour.YELLOW);
+        return Line.of(name + " " + choice.version() + (choice.installed() ? "" : ", installed first (about a minute)"),
+                choice.installed() ? Colour.GRAY : Colour.YELLOW);
     }
 
     /**
@@ -955,7 +1070,9 @@ public final class UiBuilder {
         } else if (results == null || results.projects().isEmpty()) {
             b.row(Row.label("", Icon.INFO,
                     "Nothing here for this loader and Minecraft version.", Colour.YELLOW,
-                    List.of(Line.of("Try fewer words, or a different one.", Colour.GRAY))));
+                    List.of(Line.of("Try fewer words, or a different one.", Colour.GRAY),
+                            Line.of("Mods that only work in a player's own game", Colour.DARK_GRAY),
+                            Line.of("are not shown.", Colour.DARK_GRAY))));
         } else {
             for (ModrinthBrowse.Project project : results.projects()) {
                 List<Line> lore = new ArrayList<>();

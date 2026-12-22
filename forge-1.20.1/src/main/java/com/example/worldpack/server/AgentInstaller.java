@@ -307,9 +307,18 @@ public final class AgentInstaller {
             Path base = gameDir.resolve("libraries").resolve(vendor);
             if (!Files.isDirectory(base)) continue;
             try (java.util.stream.Stream<Path> versions = Files.list(base)) {
+                // The running version's own, when several are installed: a pack may run on another
+                // version than the newest one here.
+                List<Path> all = versions.sorted().toList();
+                String running = com.example.worldpack.loader.ServerLoader.running();
+                for (Path v : all) {
+                    String name = v.getFileName().toString();
+                    if (running != null && (name.equals(running) || name.endsWith("-" + running))
+                            && Files.isRegularFile(v.resolve(ARGFILE))) return v.resolve(ARGFILE);
+                }
                 // Sorted so a server with two loader versions installed picks the same one twice,
                 // rather than whatever the filesystem happened to hand back first.
-                return versions.sorted()
+                return all.stream()
                         .map(v -> v.resolve(ARGFILE))
                         .filter(Files::isRegularFile)
                         .reduce((a, b) -> b)

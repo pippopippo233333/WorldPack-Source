@@ -201,6 +201,11 @@ public final class ModrinthBrowse {
             facets.append(",[\"categories:").append(query.category().toLowerCase(Locale.ROOT))
                     .append("\"]");
         }
+        // A server is not offered mods whose authors say they do nothing there. Not for modpacks:
+        // installing one here leaves its client mods out. "unknown" is an author who did not say.
+        if (PackLoader.onServer() && MOD.equals(projectType)) {
+            facets.append(",[\"server_side:required\",\"server_side:optional\",\"server_side:unknown\"]");
+        }
         if (query.openSourceOnly()) facets.append(",[\"open_source:true\"]");
         facets.append("]");
 

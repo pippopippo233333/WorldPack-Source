@@ -78,6 +78,12 @@ public final class LoaderInstall {
      */
     public static String install(LoaderVersions.Loader loader, String version, String minecraft,
                                  Progress progress) {
+        return install(loader, version, minecraft, Path.of(System.getProperty("java.home"), "bin", "java"), progress);
+    }
+
+    /** The same, run by another Java: a newer Minecraft's installer does not start on an older one. */
+    static String install(LoaderVersions.Loader loader, String version, String minecraft, Path java,
+                          Progress progress) {
         if (installed(loader, version, minecraft)) return null;
         String name = DependencyChecker.platformName(loader.id()) + " " + version;
         Path root = root();
@@ -103,7 +109,7 @@ public final class LoaderInstall {
         try {
             Files.createDirectories(log.getParent());
             List<String> command = new ArrayList<>();
-            command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
+            command.add(java.toString());
             if (System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win")) {
                 command.add("-Djavax.net.ssl.trustStoreType=Windows-ROOT");
             }
@@ -122,18 +128,50 @@ public final class LoaderInstall {
             if (process.exitValue() != 0 || !installed(loader, version, minecraft)) {
                 return "The " + name + " installer failed. Details: " + log;
             }
+            Files.deleteIfExists(log);
         } catch (IOException e) {
             return "Could not run the " + name + " installer: " + e.getMessage();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return "Installing " + name + " was interrupted.";
+        } finally {
+            // Downloaded again if it is ever needed: seven megabytes a version for a file run once.
+            discard(installer);
+            discard(installer.resolveSibling(installer.getFileName() + ".log"));
         }
         WorldPackMod.LOGGER.info("Installed {} into {}", name, root);
         return null;
     }
 
     /** Downloads to a temporary name, checks the published SHA-1, then moves into place. */
-    private static String download(String url, Path target) {
+    /**
+     * Deletes installers left by versions of this mod that kept them. Not a recent one, which
+     * another instance may be running right now.
+     */
+    static void tidy() {
+        Path installers = root().resolve("installers");
+        if (!Files.isDirectory(installers)) return;
+        long old = System.currentTimeMillis() - TimeUnit.HOURS.toMillis(1);
+        try (var files = Files.list(installers)) {
+            for (Path file : files.toList()) {
+                String name = file.getFileName().toString();
+                if ((name.endsWith("-installer.jar") || name.endsWith("-installer.jar.log"))
+                        && Files.getLastModifiedTime(file).toMillis() < old) discard(file);
+            }
+        } catch (IOException e) {
+            // Only space: looked at again next start.
+        }
+    }
+
+    private static void discard(Path file) {
+        try {
+            Files.deleteIfExists(file);
+        } catch (IOException e) {
+            // Still open somewhere: tidy() gets it later.
+        }
+    }
+
+    static String download(String url, Path target) {
         HttpClient http = HttpClient.newBuilder().sslContext(Tls.context()).connectTimeout(TIMEOUT)
                 .followRedirects(HttpClient.Redirect.NORMAL).build();
         Path part = target.resolveSibling(target.getFileName() + ".part");

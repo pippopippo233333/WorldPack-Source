@@ -91,14 +91,7 @@ public final class PlanRunner {
 
         awaitExit(pid);
 
-        PendingPlan plan = PendingPlan.read(gameDir);
-        if (plan != null) {
-            List<String> failures = plan.execute(gameDir);
-            plan.writeApplied(gameDir, failures);
-            // Consumed either way: leaving it would make the game apply it again at next startup
-            // and report a second restart as needed when it is not.
-            PendingPlan.delete(gameDir, PendingPlan.PLAN_FILE);
-        }
+        apply(gameDir);
 
         // The moment nothing holds a jar open, which is the only moment a jar that was running can
         // actually be deleted. Done after the plan so that a jar the plan has just parked is tried
@@ -106,9 +99,23 @@ public final class PlanRunner {
         Retired.sweep(gameDir);
 
         if (!relaunch.isEmpty()) {
+            // The other loader's game has a folder of its own, and a plan of its own when it is to
+            // open with a certain pack.
+            Path started = folderOf(relaunch, gameDir);
+            if (!started.equals(gameDir)) apply(started);
             String problem = start(relaunch, gameDir);
             if (!problem.isEmpty()) recordRelaunchFailure(gameDir, problem);
         }
+    }
+
+    private static void apply(Path gameDir) {
+        PendingPlan plan = PendingPlan.read(gameDir);
+        if (plan == null) return;
+        List<String> failures = plan.execute(gameDir);
+        plan.writeApplied(gameDir, failures);
+        // Consumed either way: leaving it would make the game apply it again at next startup
+        // and report a second restart as needed when it is not.
+        PendingPlan.delete(gameDir, PendingPlan.PLAN_FILE);
     }
 
     /**
@@ -158,7 +165,7 @@ public final class PlanRunner {
         Process process;
         try {
             ProcessBuilder pb = new ProcessBuilder(command);
-            pb.directory(gameDir.toFile());
+            pb.directory(folderOf(command, gameDir).toFile());
             pb.redirectOutput(ProcessBuilder.Redirect.DISCARD);
             pb.redirectErrorStream(false);
             process = pb.start();
@@ -194,6 +201,21 @@ public final class PlanRunner {
         String tail = redactToken(stderr.toString(), command).trim();
         return "The game was started but exited straight away, with code " + process.exitValue()
                 + (tail.isEmpty() ? " and nothing on its error stream." : ". It said:" + NL + tail);
+    }
+
+    /**
+     * The folder the started game runs in: its own {@code --gameDir}, which is not this one when the
+     * switch is to the other loader's game. Logs and crash reports are written relative to it.
+     */
+    private static Path folderOf(List<String> command, Path gameDir) {
+        int at = command.lastIndexOf("--gameDir");
+        if (at < 0 || at + 1 >= command.size()) return gameDir;
+        try {
+            Path named = Paths.get(command.get(at + 1));
+            return named.isAbsolute() && Files.isDirectory(named) ? named : gameDir;
+        } catch (RuntimeException e) {
+            return gameDir;
+        }
     }
 
     private static final String NL = System.lineSeparator();

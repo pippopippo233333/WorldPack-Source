@@ -77,6 +77,7 @@ public class WorldPackServer {
         @SubscribeEvent
         public void onServerStarted(ServerStartedEvent event) {
             Rollback.proved(WorldPackMod.gameDir());
+            com.example.worldpack.loader.ServerLoader.proved(WorldPackMod.gameDir());
             GracefulClose.install(event.getServer());
         }
 

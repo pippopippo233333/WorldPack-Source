@@ -1,6 +1,14 @@
 package com.example.worldpack.server;
 
 import com.example.worldpack.WorldPackMod;
+import com.example.worldpack.core.PackLoader;
+import com.example.worldpack.core.Rollback;
+import com.example.worldpack.core.ServerLoaders;
+import com.example.worldpack.core.Storage;
+import com.example.worldpack.loader.PendingPlan;
+import com.example.worldpack.loader.ServerLoader;
+import com.example.worldpack.loader.WantedJars;
+import com.example.worldpack.server.ui.ServerTasks;
 import com.example.worldpack.core.LoadoutApplier;
 import com.example.worldpack.core.LoadoutProfile;
 import com.example.worldpack.core.ModFolderScanner;
@@ -69,6 +77,12 @@ public final class PackSwitcher {
      */
     public static boolean begin(MinecraftServer server, Path gameDir, LoadoutProfile pack,
                                 ServerSettings settings, Consumer<Component> feedback) {
+        return begin(server, gameDir, pack, settings, feedback, false);
+    }
+
+    /** @param installed whether this is the second try, after installing the pack's loader version */
+    private static boolean begin(MinecraftServer server, Path gameDir, LoadoutProfile pack,
+                                 ServerSettings settings, Consumer<Component> feedback, boolean installed) {
         if (!RUNNING.compareAndSet(false, true)) {
             feedback.accept(Component.literal("A pack switch is already running.")
                     .withStyle(ChatFormatting.RED));
@@ -83,6 +97,22 @@ public final class PackSwitcher {
             feedback.accept(Component.literal(blocked).withStyle(ChatFormatting.RED));
             RUNNING.set(false);
             return false;
+        }
+
+        // Another loader version is installed first, while everybody plays on. Only then is the
+        // switch announced, so nobody is warned about one that turns out not to be possible.
+        PackLoader.Choice loader = PackLoader.choose(pack, ModFolderScanner.scan(gameDir));
+        String refused = ServerLoaders.refuses(gameDir, pack, loader);
+        if (refused == null && !loader.ready() && installed) {
+            refused = "The version '" + pack.name + "' runs on was installed and cannot be used.";
+        }
+        if (refused != null || !loader.ready()) {
+            RUNNING.set(false);
+            if (refused != null) {
+                feedback.accept(Component.literal(refused).withStyle(ChatFormatting.RED));
+                return false;
+            }
+            return installFirst(server, gameDir, pack, settings, feedback);
         }
 
         int seconds = Math.max(0, settings.switchCountdownSeconds);
@@ -125,6 +155,74 @@ public final class PackSwitcher {
         t.setDaemon(true);
         t.start();
         return true;
+    }
+
+    /** Finds and installs the version the pack runs on, then begins again. */
+    private static boolean installFirst(MinecraftServer server, Path gameDir, LoadoutProfile pack,
+                                        ServerSettings settings, Consumer<Component> feedback) {
+        String name = ServerLoaders.name();
+        if (!ServerTasks.startInstall(name)) {
+            feedback.accept(Component.literal("Something else is being installed: '" + ServerTasks.installing()
+                    + "'. Switch again when it is done.").withStyle(ChatFormatting.RED));
+            return false;
+        }
+        feedback.accept(Component.literal("'" + pack.name + "' runs on another " + name + " version. Installing "
+                + "it takes about a minute; the switch starts by itself after that.").withStyle(ChatFormatting.YELLOW));
+        Thread worker = new Thread(() -> {
+            String problem;
+            try {
+                PackLoader.Choice choice = PackLoader.choose(pack, ModFolderScanner.scan(gameDir));
+                if (choice.version() == null) {
+                    ServerTasks.stage("finding a version its mods accept");
+                    PackLoader.refreshVersions();
+                    choice = PackLoader.choose(pack, ModFolderScanner.scan(gameDir));
+                }
+                problem = choice.problem() != null ? choice.problem()
+                        : choice.version() == null ? "The list of " + name + " versions could not be downloaded."
+                        : ServerLoaders.install(gameDir, choice.version(), ServerTasks::stage);
+            } catch (RuntimeException e) {
+                problem = "Could not install it: " + e;
+            } finally {
+                ServerTasks.finishInstall();
+            }
+            String failed = problem;
+            server.execute(() -> {
+                if (failed == null) {
+                    begin(server, gameDir, pack, settings, feedback, true);
+                } else {
+                    WorldPackMod.LOGGER.warn("Not switching to '{}': {}", pack.name, failed);
+                    feedback.accept(Component.literal(failed + " Nothing has changed.").withStyle(ChatFormatting.RED));
+                }
+            });
+        }, "worldpack-loader-install");
+        worker.setDaemon(true);
+        worker.start();
+        return true;
+    }
+
+    /**
+     * Takes back a switch that waits for the next start: the plan, the loader version, and what the
+     * agent was told to hold mods/ to - which on its own would still have made the switch.
+     *
+     * @return the pack it was for, or null when nothing was waiting
+     */
+    public static String cancelPending(Path gameDir) {
+        PendingPlan plan = PendingPlan.read(gameDir);
+        if (plan == null || plan.isEmpty()) return null;
+        PendingPlan.delete(gameDir, PendingPlan.PLAN_FILE);
+        Rollback.proved(gameDir);
+        ServerLoader.cancel(gameDir);
+        List<ModJar> jars = ModFolderScanner.scan(gameDir);
+        WantedJars.Wanted wanted = WantedJars.read(gameDir);
+        if (wanted != null && wanted.profile().equals(plan.profile)) {
+            LoadoutProfile now = null;
+            for (LoadoutProfile p : Storage.loadProfiles(gameDir)) {
+                if (now == null && LoadoutApplier.matchesDisk(p, jars)) now = p;
+            }
+            if (now != null) LoadoutApplier.recordWanted(gameDir, now, jars);
+            else PendingPlan.delete(gameDir, WantedJars.FILE);
+        }
+        return plan.profile;
     }
 
     private static void countdown(MinecraftServer server, Path gameDir, LoadoutProfile pack,

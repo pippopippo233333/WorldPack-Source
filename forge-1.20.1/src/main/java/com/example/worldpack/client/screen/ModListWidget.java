@@ -119,7 +119,8 @@ public class ModListWidget extends ObjectSelectionList<ModListWidget.Entry> {
                 return this.jar.fileName() + "  " + tr("worldpack.mod.unreadable");
             }
             if (this.jar.mods().isEmpty()) {
-                return this.jar.fileName() + "  " + tr("worldpack.mod.library");
+                return this.jar.fileName() + "  " + tr(com.example.worldpack.core.ModFolderScanner.fabricOnly(this.jar)
+                        ? "worldpack.mod.fabric" : "worldpack.mod.library");
             }
             ModEntry first = this.jar.mods().get(0);
             String s = first.modId() + " " + first.version();

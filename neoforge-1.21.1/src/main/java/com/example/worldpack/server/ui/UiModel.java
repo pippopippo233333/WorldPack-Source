@@ -138,7 +138,13 @@ public final class UiModel {
          *
          * <p>Appended after STATUS: ordinals are the wire format.
          */
-        PROPERTIES
+        PROPERTIES,
+        /** Jars no pack needs, one row each. */
+        CLEANUP,
+        /** "Delete for good?" The context is one file name, or empty for all that were shown. */
+        CONFIRM_CLEANUP,
+        /** Removed jars that can still come back. A click puts one back. */
+        REMOVED
     }
 
     /**

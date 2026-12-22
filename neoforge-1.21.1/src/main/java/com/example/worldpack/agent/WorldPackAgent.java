@@ -2,6 +2,7 @@ package com.example.worldpack.agent;
 
 import com.example.worldpack.loader.JarLedger;
 import com.example.worldpack.loader.PendingPlan;
+import com.example.worldpack.loader.ServerLoader;
 import com.example.worldpack.loader.WantedJars;
 
 import java.lang.instrument.Instrumentation;
@@ -128,6 +129,20 @@ public final class WorldPackAgent {
 
     private static void run(String agentArgs) {
         Path gameDir = gameDir(agentArgs);
+
+        // Before the plan: a start on the wrong loader version must not switch any mods, and one
+        // that failed twice puts the old ones back instead. See ServerLoader.
+        try {
+            if (ServerLoader.beforeStart(gameDir, line -> System.out.println(PREFIX + line))) {
+                System.out.println(PREFIX + "stopping this start, because it is on the version that did not work. "
+                        + "Start the server again.");
+                System.out.flush();
+                // Not System.exit: nothing has started that would want to be told.
+                Runtime.getRuntime().halt(1);
+            }
+        } catch (java.io.IOException | RuntimeException e) {
+            System.out.println(PREFIX + "could not check the loader version: " + e);
+        }
 
         // What the plan turned on, carried into the next step. After the plan and never before:
         // the plan's whole job is to rename jars, so asking "what is enabled and unaccounted for"

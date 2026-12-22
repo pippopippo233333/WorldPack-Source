@@ -1,5 +1,147 @@
 # Changelog
 
+## 0.5.2 - Forge and NeoForge together, shared mods, clean-up
+
+**Forge and NeoForge together**
+
+- The pack list now shows packs from all your WorldPack instances, for both Forge 1.20.1 and NeoForge
+  1.21.1. Open one and Minecraft restarts into it, still logged in.
+- No instance for the other loader? WorldPack can set one up. The first time, it downloads up to 1 GB.
+- Each instance keeps its own worlds, settings, resource packs and shaders.
+
+**Shared mods**
+
+- Instances of the same loader share their mod files, so the same file isn't stored twice. An instance
+  on another drive keeps its own copies.
+- The new **Shared mods** screen adds mods from your other instances without downloading them again.
+
+**Clean up mods**
+
+- See every mod file, its size and what needs it. You get a warning before removing one that's still
+  needed.
+- **Delete now** frees the space at once. **Keep 30 days** lets you put the files back from **Removed
+  mods**.
+
+**Servers**
+
+- Each pack can run on its own NeoForge or Forge version. If the server doesn't come up on the new
+  version, WorldPack goes back to the old one. This needs the WorldPack startup agent and doesn't work
+  with every host.
+- Clean up mods also works on servers, in the menu or with `/worldpack cleanup`.
+- Searching Modrinth from a server no longer lists mods marked as not working on servers.
+
+**Fixes**
+
+- Fabric mods are now on only in packs that use Sinytra Connector.
+- A pack that crashed a server could turn itself on again at a later start.
+- A cancelled server switch could still happen at the next start.
+- The server's chest menu could lose its Back button.
+
+**Other**
+
+- WorldPack has a new logo in the mod list.
+- Each extra loader version takes about 33 MB less space.
+
+## 0.5.2TC-11 - no client-only mods in a server's search
+
+- Searching Modrinth from a server no longer lists mods that only work in a player's own game, such
+  as Sodium.
+
+## 0.5.2TC-10 - delete mods now, or keep them for 30 days
+
+- Clean up mods now asks what to do with the files: **Delete now** frees the space at once, **Keep 30
+  days** takes them out of the mods folder and lets you put them back. Each file has its own 30 days,
+  counted from the day you removed it, and is then deleted by itself. The recycle bin is no longer used.
+- New **Removed mods** screen: how many days each file has left, put back, delete now, open the folder.
+- The same on servers, in the menu and with `/worldpack cleanup keep`, `delete`, `removed` and `restore`.
+
+## 0.5.2TC-9 - loader versions and clean-up on servers
+
+- **A server's packs can each run on their own NeoForge or Forge version.** Auto keeps the version
+  your host starts while a pack's mods accept it. When they do not, the switch installs one they
+  accept, and the server restarts on it. `/worldpack loader`, or a pack's Server settings in the menu.
+- **It goes back by itself.** If the server does not come up on the new version, the next starts
+  bring back the old version, mods and world. It needs the startup agent, and on hosts that always
+  start their own version WorldPack says so and changes nothing.
+- **Clean up mods on servers**: `/worldpack cleanup`, or Clean up mods in the menu. Mods no pack
+  needs move to a folder, from where they can be put back or deleted for good.
+- Fixed: after a pack crashed a server and its mods were put back, the start after that could turn
+  the crashing pack on again.
+- Fixed: cancelling a switch that was waiting for a restart could still make it at the next start.
+- Fixed: in the chest menu, a pack's mod list had no way back when it had many buttons.
+
+## 0.5.2TC-8 - Fabric mods only where they work
+
+- Fixed: Fabric mods were on in every pack, so packs without Sinytra Connector started with a
+  "is a Fabric mod and cannot be loaded" warning. They are now on only in packs that use Connector.
+
+## 0.5.2TC-7 - one shared mods folder
+
+- **Your instances share their mod files.** Each file is kept once in `WorldPack/mods`, and every
+  instance has a link to it, which takes no extra space. Forge and NeoForge files are kept apart.
+  Deleting an instance takes nothing from the others.
+- **New: Shared mods**, in a pack's Get mods screen: mods from your other instances, added to the
+  pack with what they need and without a download. A download of a file you already have is instant.
+- **Clean up mods shows each file once.** It counts as unneeded only when no pack of any instance
+  uses it.
+- An instance on another drive keeps its own files.
+
+## 0.5.2TC-6 - every instance in one list
+
+- **The packs of all your WorldPack instances are in the pack list**, a row for each instance, of
+  either loader. Opening one restarts into that instance with that pack.
+- **Clean up mods can look further**: in this instance, all NeoForge ones, all Forge ones, or all of
+  them. Each instance's files are judged by its own packs, and the confirmation names the instances.
+  Another instance without any packs is left out.
+- An instance that is open already is not opened a second time.
+
+## 0.5.2TC-5 - clean up mods
+
+- **New: Clean up mods**, at the top left of the pack list. It shows every mod file with its size and
+  what needs it, the unneeded ones first. One button removes all the unneeded ones.
+- Removing a mod something needs gives a warning first, with the packs and mods that need it.
+- Files go to the recycle bin, and nothing is removed by itself.
+- A loader version takes about 33 MB less: its installer and log are deleted after use, and
+  Minecraft's own file is no longer stored twice. Installers kept by older versions are deleted at
+  the next start.
+
+## 0.5.2TC-4 - both loaders' packs in one list
+
+- **New: the packs of your other loader show in the pack list**, in a row of their own. Opening one
+  restarts straight into it, with its mods, configs, memory and loader version.
+- **New: instances find each other.** The NeoForge button in Forge now opens the NeoForge instance you
+  played last, instead of an empty game, and the other way round. Each instance adds itself to a
+  shared list when the launcher starts it, so it usually starts with nothing to download. With
+  several instances, the button's screen lets you choose.
+- The separate game of TC-3 is still there, for when you have no instance of the other loader.
+- The other game keeps the loader version it last ran on, instead of getting the newest.
+- Changing account between two switches no longer starts the other game with the old name.
+- Editing the other loader's packs from here is not possible yet: open them for that.
+
+## 0.5.2TC-3 - restart into the other loader (prototype)
+
+- **New: a NeoForge button in Forge, and a Forge button in NeoForge**, at the top right of the pack
+  list. Minecraft closes and opens again as the other version, still logged in. The same button there
+  brings you back.
+- The other game has its own folder inside this instance, `worldpack-games`, so its mods, packs and
+  worlds never mix with these. Language, volume, keys and video settings are copied the first time.
+- The first time it downloads that Minecraft, its Java and the loader from Mojang and the loader's
+  server, up to 1 GB, each file checked. Files the launcher already has are reused.
+- The login token is never written to disk.
+- Known limit: WorldPack for the other loader comes from Modrinth in the same version, so in a test
+  build it has to be put in that folder's `mods` by hand.
+
+## 0.5.2TC-2 - the logo shows different mods
+
+- The logo is one block made of three modpacks: nature, machines and magic. The backpack of TC-1
+  looked like a backpack mod.
+
+## 0.5.2TC-1 - a logo in the mod list
+
+- WorldPack has a picture in the game's Mods list and in its own mod editor: the grass block backpack
+  that is also its icon on Modrinth.
+- Requests to Modrinth name the public source repo, WorldPack-Source, instead of the old one.
+
 ## 0.5.1 - joining a server gets the server's version of a mod
 
 - **Fixed: a mod copied from another instance could be the wrong version.** For a server on Farmer's
