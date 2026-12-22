@@ -1,0 +1,399 @@
+plugins {
+    id 'eclipse'
+    id 'idea'
+    id 'maven-publish'
+    id 'net.minecraftforge.gradle' version '[6.0,6.2)'
+    id 'com.gradleup.shadow' version '8.3.6' apply false
+}
+
+version = mod_version
+group = mod_group_id
+
+base {
+    // Loader and game version are in the file name, not just the version: the two builds
+    // are uploaded side by side, and 'worldpack-0.3.2.jar' twice is both unusable on
+    // CurseForge and the easiest possible way for someone to install the wrong one.
+    // The version itself is still appended by Gradle from mod_version - see
+    // gradle.properties, which remains the only place it is written down.
+    archivesName = "${mod_id}-forge-${minecraft_version}"
+}
+
+// Mojang ships Java 17 to end users in 1.18+, so your mod should target Java 17.
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+println "Java: ${System.getProperty 'java.version'}, JVM: ${System.getProperty 'java.vm.version'} (${System.getProperty 'java.vendor'}), Arch: ${System.getProperty 'os.arch'}"
+minecraft {
+    // The mappings can be changed at any time and must be in the following format.
+    // Channel:   Version:
+    // official   MCVersion             Official field/method names from Mojang mapping files
+    // parchment  YYYY.MM.DD-MCVersion  Open community-sourced parameter names and javadocs layered on top of official
+    //
+    // You must be aware of the Mojang license when using the 'official' or 'parchment' mappings.
+    // See more information here: https://github.com/MinecraftForge/MCPConfig/blob/master/Mojang.md
+    //
+    // Parchment is an unofficial project maintained by ParchmentMC, separate from MinecraftForge
+    // Additional setup is needed to use their mappings: https://parchmentmc.org/docs/getting-started
+    //
+    // Use non-default mappings at your own risk. They may not always work.
+    // Simply re-run your setup task after changing the mappings to update your workspace.
+    mappings channel: mapping_channel, version: mapping_version
+
+    // When true, this property will have all Eclipse/IntelliJ IDEA run configurations run the "prepareX" task for the given run configuration before launching the game.
+    // In most cases, it is not necessary to enable.
+    // enableEclipsePrepareRuns = true
+    // enableIdeaPrepareRuns = true
+
+    // This property allows configuring Gradle's ProcessResources task(s) to run on IDE output locations before launching the game.
+    // It is REQUIRED to be set to true for this template to function.
+    // See https://docs.gradle.org/current/dsl/org.gradle.language.jvm.tasks.ProcessResources.html
+    copyIdeResources = true
+
+    // When true, this property will add the folder name of all declared run configurations to generated IDE run configurations.
+    // The folder name can be set on a run configuration using the "folderName" property.
+    // By default, the folder name of a run configuration is the name of the Gradle project containing it.
+    // generateRunFolders = true
+
+    // This property enables access transformers for use in development.
+    // They will be applied to the Minecraft artifact.
+    // The access transformer file can be anywhere in the project.
+    // However, it must be at "META-INF/accesstransformer.cfg" in the final mod jar to be loaded by Forge.
+    // This default location is a best practice to automatically put the file in the right place in the final jar.
+    // See https://docs.minecraftforge.net/en/latest/advanced/accesstransformers/ for more information.
+    // accessTransformer = file('src/main/resources/META-INF/accesstransformer.cfg')
+
+    // Default run configurations.
+    // These can be tweaked, removed, or duplicated as needed.
+    runs {
+        // applies to all the run configs below
+        configureEach {
+            workingDirectory project.file('run')
+
+            // Recommended logging data for a userdev environment
+            // The markers can be added/remove as needed separated by commas.
+            // "SCAN": For mods scan.
+            // "REGISTRIES": For firing of registry events.
+            // "REGISTRYDUMP": For getting the contents of all registries.
+            property 'forge.logging.markers', 'REGISTRIES'
+
+            // Recommended logging level for the console
+            // You can set various levels here.
+            // Please read: https://stackoverflow.com/questions/2031163/when-to-use-the-different-log-levels
+            property 'forge.logging.console.level', 'debug'
+
+            // WorldPack is a mod ABOUT other mods, so a dev run is only a realistic test when
+            // real production jars are sitting in run/mods/. Those jars ship mixin refmaps written
+            // in SRG names (m_91314_), while this workspace uses mapping_channel=official and so
+            // exposes Mojang names -- without this the client dies at startup with
+            // "Critical injection failure ... could not find any targets matching ...".
+            // A refmap only exists to translate dev names -> SRG for PRODUCTION; in a dev run the
+            // annotation string is already the correct name, so switching it off lets those mixins
+            // resolve. Dev-only: it is a run-config property and never reaches the built jar.
+            property 'mixin.env.disableRefMap', 'true'
+
+            mods {
+                "${mod_id}" {
+                    source sourceSets.main
+                }
+            }
+        }
+
+        client {
+            // Comma-separated list of namespaces to load gametests from. Empty = all namespaces.
+            property 'forge.enabledGameTestNamespaces', mod_id
+        }
+
+        server {
+            property 'forge.enabledGameTestNamespaces', mod_id
+            args '--nogui'
+            // The agent is the whole point of the server side, so the dev server runs with it.
+            // `gradlew runServer -PnoAgent` leaves it off, which is the only way to exercise the
+            // two-restart fallback - and that path refuses to start a server, so it needs testing
+            // at least as much as the happy one.
+            if (!project.hasProperty('noAgent')) jvmArg '-javaagent:' + rootProject.file(
+                    'build/libs/worldpack-agent-forge-' + minecraft_version + '.jar').absolutePath
+        }
+
+        // This run config launches GameTestServer and runs all registered gametests, then exits.
+        // By default, the server will crash when no gametests are provided.
+        // The gametest system is also enabled by default for other run configs under the /test command.
+        gameTestServer {
+            property 'forge.enabledGameTestNamespaces', mod_id
+        }
+
+        data {
+            // example of overriding the workingDirectory set in configureEach above
+            workingDirectory project.file('run-data')
+
+            // Specify the modid for data generation, where to output the resulting resource, and where to look for existing resources.
+            args '--mod', mod_id, '--all', '--output', file('src/generated/resources/'), '--existing', file('src/main/resources/')
+        }
+    }
+}
+
+// Include resources generated by data generators.
+sourceSets.main.resources { srcDir 'src/generated/resources' }
+
+repositories {
+    mavenCentral()
+
+    // Put repositories for dependencies here
+    // ForgeGradle automatically adds the Forge maven and Maven Central for you
+
+    // If you have mod jar dependencies in ./libs, you can declare them as a repository like so.
+    // See https://docs.gradle.org/current/userguide/declaring_repositories.html#sub:flat_dir_resolver
+    // flatDir {
+    //     dir 'libs'
+    // }
+}
+
+dependencies {
+    // Specify the version of Minecraft to use.
+    // Any artifact can be supplied so long as it has a "userdev" classifier artifact and is a compatible patcher artifact.
+    // The "userdev" classifier will be requested and setup by ForgeGradle.
+    // If the group id is "net.minecraft" and the artifact id is one of ["client", "server", "joined"],
+    // then special handling is done to allow a setup of a vanilla dependency without the use of an external repository.
+    minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+
+    // Example mod dependency with JEI - using fg.deobf() ensures the dependency is remapped to your development mappings
+    // The JEI API is declared for compile time use, while the full JEI artifact is used at runtime
+    // compileOnly fg.deobf("mezz.jei:jei-${mc_version}-common-api:${jei_version}")
+    // compileOnly fg.deobf("mezz.jei:jei-${mc_version}-forge-api:${jei_version}")
+    // runtimeOnly fg.deobf("mezz.jei:jei-${mc_version}-forge:${jei_version}")
+
+    // Example mod dependency using a mod jar from ./libs with a flat dir repository
+    // This maps to ./libs/coolmod-${mc_version}-${coolmod_version}.jar
+    // The group id is ignored when searching -- in this case, it is "blank"
+    // implementation fg.deobf("blank:coolmod-${mc_version}:${coolmod_version}")
+
+    // For more info:
+    // http://www.gradle.org/docs/current/userguide/artifact_dependencies_tutorial.html
+    // http://www.gradle.org/docs/current/userguide/dependency_management.html
+}
+
+// This block of code expands all declared replace properties in the specified resource targets.
+// A missing property will result in an error. Properties are expanded using ${} Groovy notation.
+// When "copyIdeResources" is enabled, this will also run before the game launches in IDE environments.
+// See https://docs.gradle.org/current/dsl/org.gradle.language.jvm.tasks.ProcessResources.html
+tasks.named('processResources', ProcessResources).configure {
+    var replaceProperties = [
+            minecraft_version: minecraft_version, minecraft_version_range: minecraft_version_range,
+            forge_version: forge_version, forge_version_range: forge_version_range,
+            loader_version_range: loader_version_range,
+            mod_id: mod_id, mod_name: mod_name, mod_license: mod_license, mod_version: mod_version,
+            mod_authors: mod_authors, mod_description: mod_description,
+    ]
+    inputs.properties replaceProperties
+
+    filesMatching(['META-INF/mods.toml', 'pack.mcmeta']) {
+        expand replaceProperties + [project: project]
+    }
+}
+
+// Example for how to get properties into the manifest for reading at runtime.
+tasks.named('jar', Jar).configure {
+    manifest {
+        attributes([
+                'Specification-Title'     : mod_id,
+                'Specification-Vendor'    : mod_authors,
+                'Specification-Version'   : '1', // We are version 1 of ourselves
+                'Implementation-Title'    : project.name,
+                'Implementation-Version'  : project.jar.archiveVersion,
+                'Implementation-Vendor'   : mod_authors,
+                'Implementation-Timestamp': new Date().format("yyyy-MM-dd'T'HH:mm:ssZ")
+        ])
+    }
+
+    // This is the preferred method to reobfuscate your jar file
+    finalizedBy 'reobfJar'
+}
+
+// However if you are in a multi-project build, dev time needs unobfed jar files, so you can delay the obfuscation until publishing by doing:
+// tasks.named('publish').configure {
+//     dependsOn 'reobfJar'
+// }
+
+// Example configuration to allow publishing using the maven-publish plugin
+publishing {
+    publications {
+        register('mavenJava', MavenPublication) {
+            artifact jar
+        }
+    }
+    repositories {
+        maven {
+            url "file://${project.projectDir}/mcmodsrepo"
+        }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8' // Use the UTF-8 charset for Java compilation
+}
+
+// ---------------------------------------------------------------- the agent jar
+//
+// A SECOND artifact, and deliberately not the mod jar with a manifest attribute bolted on. A
+// -javaagent jar is appended to the system class path, so shipping the mod that way would put every
+// mod class on the app class loader as well as in the loader's module layer - which is the same
+// class-in-two-layers mistake that already cost two wrong designs here. This jar
+// carries only the two packages that have no Minecraft and no loader classes in them at all.
+//
+// It is not reobfuscated on Forge, and does not need to be: nothing in these packages references a
+// Minecraft class, so there are no names to map.
+tasks.register('agentJar', Jar) {
+    description = 'The -javaagent jar that applies a pending plan before a server loads mods.'
+    group = 'build'
+    // Named per loader. Both trees used to emit the SAME file name, and the two are not
+    // interchangeable - they are compiled for different Java versions, so the wrong one
+    // kills the server with an UnsupportedClassVersionError before the agent can catch
+    // anything or the mod can explain it.
+    //
+    // Deliberately NOT versioned, unlike the mod jar. This file name gets typed into
+    // user_jvm_args.txt, which is a file the mod cannot edit and most hosts show only as
+    // a text box. A name that changed every release would mean every update silently
+    // breaking the start command - and a -javaagent: path that no longer exists does not
+    // degrade, it stops the JVM outright with "agent library failed to init: instrument",
+    // which looks nothing like a mod problem. Updating is now "replace the jar".
+    //
+    // The version still ships, in Implementation-Version below, and the mod compares it
+    // against its own at startup so a stale agent is a warning rather than a mystery.
+    archiveVersion = ''
+    archiveBaseName = "worldpack-agent-forge-${minecraft_version}"
+    from sourceSets.main.output
+    include 'com/example/worldpack/agent/**'
+    include 'com/example/worldpack/loader/**'
+    // Two files from core, named one at a time rather than by a core/** wildcard, because most of
+    // core touches Minecraft and putting any of that on the system class path is the failure this
+    // jar exists to avoid. These two are plain Java for exactly this reason - see their class
+    // comments - and the loader half genuinely needs them: PendingPlan writes level-name through
+    // ServerProperties and edits configs through TomlDocument.
+    //
+    // Getting this list wrong does not fail the build and does not fail the switch loudly. It
+    // fails inside the premain with a NoClassDefFoundError, which the agent catches and reports as
+    // "failed, so no jars were switched" - and the server then boots on the old mod set, applies
+    // the plan late, and refuses to start. That is what 0.4.0TC-6 shipped. Hence the check below.
+    include 'com/example/worldpack/core/ServerProperties*.class'
+    include 'com/example/worldpack/core/TomlDocument*.class'
+    manifest {
+        attributes([
+                'Premain-Class'          : 'com.example.worldpack.agent.WorldPackAgent',
+                'Can-Redefine-Classes'   : 'false',
+                'Can-Retransform-Classes': 'false',
+                'Implementation-Version' : project.version
+        ])
+    }
+}
+
+/**
+ * Every WorldPack class the agent jar names must be inside the agent jar.
+ *
+ * <p>The include list above is hand-written, so it goes stale the moment somebody adds an import to
+ * loader or agent code - and it goes stale silently, because the compiler is looking at the whole
+ * source set and is perfectly happy. The mistake only surfaces on a real server, in the premain,
+ * where the only symptom is a switch that quietly did nothing.
+ *
+ * <p>So read it back out of the finished jar rather than trusting the list: a class file's constant
+ * pool spells every type it references as an internal name, so scanning the bytes for our own
+ * package and checking each hit is present catches transitive references too - including the ones
+ * no import line mentions.
+ */
+tasks.named('agentJar') {
+    doLast {
+        def zip = new java.util.zip.ZipFile(archiveFile.get().asFile)
+        try {
+            def classes = zip.entries().toList().findAll { it.name.endsWith('.class') }
+            def present = classes.collect { it.name } as Set
+            def missing = new TreeSet<String>()
+            classes.each { entry ->
+                // ISO-8859-1 maps every byte to a char and back, so the constant pool's UTF8
+                // entries survive intact and nothing else can throw on a stray byte.
+                def bytes = new String(zip.getInputStream(entry).bytes, 'ISO-8859-1')
+                (bytes =~ /com\/example\/worldpack\/[A-Za-z0-9_\$\/]+/).each { ref ->
+                    if (!present.contains(ref + '.class')) missing << ref
+                }
+            }
+            if (!missing.isEmpty()) {
+                throw new GradleException("agentJar is missing classes it references, so the "
+                        + "premain would die with a NoClassDefFoundError and silently switch "
+                        + "nothing:\n  " + missing.join("\n  ")
+                        + "\nAdd an include for each above - but only if it is plain Java. If it "
+                        + "touches Minecraft, the reference itself is the bug.")
+            }
+        } finally {
+            zip.close()
+        }
+    }
+}
+
+// So `gradlew build` produces both, and nobody ships a mod jar whose agent half was never built.
+tasks.named('build') {
+    dependsOn 'agentJar'
+}
+
+// ------------------------------------------------- the agent jar, inside the mod jar
+//
+// So the mod can write the agent out next to server.jar without anybody downloading a
+// second file. Uploading it by hand was the step that went wrong twice in testing, and
+// it is the step a host's file manager makes most awkward.
+//
+// It goes in as an opaque resource under worldpack/, deliberately NOT under
+// META-INF/jarjar/, which is where the loader looks for nested mods to load. This jar
+// must never be loaded as a mod: its classes are the ones that have to exist on the
+// system class path before the loader starts, and a second copy inside the module layer
+// is the class-in-two-layers mistake described above.
+//
+// Renamed to a fixed agent.jar on the way in, so the code that reads it back does not
+// have to reconstruct a version-and-loader-dependent name to find its own resource.
+tasks.named('jar', Jar).configure {
+    from(tasks.named('agentJar')) {
+        into 'worldpack'
+        rename { 'agent.jar' }
+    }
+}
+
+// ---------------------------------------------------------------- the webp decoder
+//
+// Modrinth serves every project icon as webp, and Minecraft cannot read one: NativeImage is STB,
+// which does PNG, JPEG, TGA, BMP and GIF and stops there. Twelve of twelve icons sampled from the
+// front page were webp. So the browser either shows no icons or carries a decoder, and this is the
+// decoder - TwelveMonkeys' webp ImageIO plugin, BSD-3, pure Java, no native library of any kind.
+//
+// SHADED, not depended on. A mod jar has no dependency resolution at runtime; whatever it needs has
+// to be inside it.
+//
+// RELOCATED, because two mods shading the same library at its own package name is a coin toss over
+// which one the class loader sees first, and the loser gets whichever version the winner shipped.
+//
+// The relocation is invisible to the source. Nothing in src/ imports a twelvemonkeys class: the one
+// entry point is found with Class.forName at runtime (see client/RemoteIcon.java), and everything
+// after that is javax.imageio, which is not relocated because it is not ours. That is what keeps
+// this out of the reobfuscation pipeline - the mod jar is built exactly as it was, and this task
+// only produces a library to fold into it.
+configurations {
+    webp
+}
+
+dependencies {
+    webp 'com.twelvemonkeys.imageio:imageio-webp:3.14.0'
+}
+
+tasks.register('shadeWebp', com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar) {
+    archiveClassifier = 'webp-relocated'
+    configurations = [project.configurations.webp]
+    relocate 'com.twelvemonkeys', 'com.example.worldpack.shaded.twelvemonkeys'
+    // The ImageIO service files name the old package and would be relocated to point at classes
+    // that exist - but nothing loads them, because RemoteIcon builds the reader itself rather than
+    // asking ImageIO to look. Dropped so they cannot be found by a scan somebody else triggers.
+    exclude 'META-INF/services/**'
+    exclude 'META-INF/*.SF'
+    exclude 'META-INF/*.DSA'
+    exclude 'META-INF/*.RSA'
+    exclude 'module-info.class'
+}
+
+tasks.named('jar', Jar).configure {
+    dependsOn 'shadeWebp'
+    from(zipTree(tasks.named('shadeWebp', Jar).flatMap { it.archiveFile })) {
+        exclude 'META-INF/MANIFEST.MF'
+    }
+}

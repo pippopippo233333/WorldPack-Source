@@ -1,0 +1,24 @@
+Copyright (c) 2026 pippopippo233333. All Rights Reserved.
+
+The source code of WorldPack is published so that anyone can read it and check what the mod does.
+It is not open source.
+
+You may:
+- read this code, and build it for your own personal use;
+- use the official WorldPack releases, and include them unmodified in modpacks.
+
+Without written permission from the author you may not:
+- publish or redistribute this code, or builds of it, modified or not;
+- use parts of it in other projects.
+
+GitHub's Terms of Service allow GitHub users to view this repository and fork it on GitHub. Nothing
+here limits that.
+
+Not covered by this notice, and under their own licenses:
+- the build files based on the Minecraft Forge MDK (forge-1.20.1/FORGE-MDK-LICENSE.txt) and the
+  NeoForge MDK;
+- the Gradle wrapper (Apache License 2.0);
+- TwelveMonkeys ImageIO, included in the built jars (BSD 3-Clause, see
+  src/main/resources/META-INF/licenses/TwelveMonkeys-LICENSE.txt in each folder).
+
+The software is provided "as is", without warranty of any kind.

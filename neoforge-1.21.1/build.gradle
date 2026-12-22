@@ -1,0 +1,291 @@
+plugins {
+    id 'net.neoforged.moddev' version '2.0.144'
+    id 'com.gradleup.shadow' version '8.3.6' apply false
+}
+
+// The version lives in ONE place, exactly as it did on 1.20.1: mod_version in gradle.properties.
+// It names the jar and, through processResources below, fills version="${mod_version}" in
+// neoforge.mods.toml.
+version = mod_version
+group = mod_group_id
+
+base {
+    // Loader and game version are in the file name, not just the version: the two builds
+    // are uploaded side by side, and 'worldpack-0.3.2.jar' twice is both unusable on
+    // CurseForge and the easiest possible way for someone to install the wrong one.
+    // The version itself is still appended by Gradle from mod_version - see
+    // gradle.properties, which remains the only place it is written down.
+    archivesName = "${mod_id}-neoforge-${minecraft_version}"
+}
+
+// 1.21.1 runs on Java 21. Declared as a toolchain rather than assumed from JAVA_HOME so the build
+// is the same on a machine whose default java is something else - which this one's is.
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+neoForge {
+    version = neo_version
+
+    parchment {
+        minecraftVersion = parchment_minecraft
+        mappingsVersion = parchment_version
+    }
+
+    runs {
+        client {
+            client()
+            gameDirectory = file('run')
+            // This mod is *about* other mods, so a dev run is only realistic with real production
+            // jars in run/mods/ - and those ship SRG-named mixin refmaps that cannot resolve against
+            // this workspace's mappings. Dev only, never in the published jar, and harmless here
+            // because this mod has no mixins of its own. Carried over from the 1.20.1 build.
+            systemProperty 'mixin.env.disableRefMap', 'true'
+        }
+
+        // Added for ServerPack. The mod is two-sided now, and "it compiles" is not evidence it
+        // loads: the failure this guards against is a NoClassDefFoundError on a client class, which
+        // only ever shows up on a real dedicated server. The Forge tree has had this run config all
+        // along; this is the NeoForge half of it.
+        server {
+            server()
+            gameDirectory = file('run-server')
+            programArgument '--nogui'
+            // The agent is the whole point of the server side, so the dev server runs with it.
+            // `gradlew runServer -PnoAgent` leaves it off, which is the only way to exercise the
+            // two-restart fallback - and that path refuses to start a server, so it needs testing
+            // at least as much as the happy one.
+            if (!project.hasProperty('noAgent')) jvmArgument '-javaagent:' + rootProject.file(
+                    'build/libs/worldpack-agent-neoforge-' + minecraft_version + '.jar').absolutePath
+        }
+    }
+
+    mods {
+        "${mod_id}" {
+            sourceSet sourceSets.main
+        }
+    }
+}
+
+repositories {
+    mavenCentral()
+
+    maven {
+        name = 'Parchment'
+        url = 'https://maven.parchmentmc.org'
+    }
+}
+
+// Keep the build at zero warnings. This mod lives on startup-order and file-handling details where
+// a deprecation notice is often the first sign an API moved underneath us.
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.compilerArgs << '-Xlint:all'
+}
+
+tasks.named('processResources', ProcessResources).configure {
+    def expandProps = [
+            'mod_version'    : mod_version,
+            'mod_id'         : mod_id,
+            'mod_name'       : mod_name,
+            'mod_license'    : mod_license,
+            'mod_authors'    : mod_authors,
+            'mod_description': mod_description,
+            'neo_version'    : neo_version,
+            'minecraft_range': minecraft_range,
+            'loader_range'   : loader_range,
+            'neo_range'      : neo_range
+    ]
+    filesMatching(['META-INF/neoforge.mods.toml']) {
+        expand expandProps
+    }
+    inputs.properties(expandProps)
+}
+
+// ---------------------------------------------------------------- the agent jar
+//
+// A SECOND artifact, and deliberately not the mod jar with a manifest attribute bolted on. A
+// -javaagent jar is appended to the system class path, so shipping the mod that way would put every
+// mod class on the app class loader as well as in the loader's module layer - which is the same
+// class-in-two-layers mistake that already cost two wrong designs here. This jar
+// carries only the two packages that have no Minecraft and no loader classes in them at all.
+//
+// It is not reobfuscated on Forge, and does not need to be: nothing in these packages references a
+// Minecraft class, so there are no names to map.
+tasks.register('agentJar', Jar) {
+    description = 'The -javaagent jar that applies a pending plan before a server loads mods.'
+    group = 'build'
+    // Named per loader. Both trees used to emit the SAME file name, and the two are not
+    // interchangeable - they are compiled for different Java versions, so the wrong one
+    // kills the server with an UnsupportedClassVersionError before the agent can catch
+    // anything or the mod can explain it.
+    //
+    // Deliberately NOT versioned, unlike the mod jar. This file name gets typed into
+    // user_jvm_args.txt, which is a file the mod cannot edit and most hosts show only as
+    // a text box. A name that changed every release would mean every update silently
+    // breaking the start command - and a -javaagent: path that no longer exists does not
+    // degrade, it stops the JVM outright with "agent library failed to init: instrument",
+    // which looks nothing like a mod problem. Updating is now "replace the jar".
+    //
+    // The version still ships, in Implementation-Version below, and the mod compares it
+    // against its own at startup so a stale agent is a warning rather than a mystery.
+    archiveVersion = ''
+    archiveBaseName = "worldpack-agent-neoforge-${minecraft_version}"
+    from sourceSets.main.output
+    include 'com/example/worldpack/agent/**'
+    include 'com/example/worldpack/loader/**'
+    // Two files from core, named one at a time rather than by a core/** wildcard, because most of
+    // core touches Minecraft and putting any of that on the system class path is the failure this
+    // jar exists to avoid. These two are plain Java for exactly this reason - see their class
+    // comments - and the loader half genuinely needs them: PendingPlan writes level-name through
+    // ServerProperties and edits configs through TomlDocument.
+    //
+    // Getting this list wrong does not fail the build and does not fail the switch loudly. It
+    // fails inside the premain with a NoClassDefFoundError, which the agent catches and reports as
+    // "failed, so no jars were switched" - and the server then boots on the old mod set, applies
+    // the plan late, and refuses to start. That is what 0.4.0TC-6 shipped. Hence the check below.
+    include 'com/example/worldpack/core/ServerProperties*.class'
+    include 'com/example/worldpack/core/TomlDocument*.class'
+    manifest {
+        attributes([
+                'Premain-Class'          : 'com.example.worldpack.agent.WorldPackAgent',
+                'Can-Redefine-Classes'   : 'false',
+                'Can-Retransform-Classes': 'false',
+                'Implementation-Version' : project.version
+        ])
+    }
+}
+
+/**
+ * Every WorldPack class the agent jar names must be inside the agent jar.
+ *
+ * <p>The include list above is hand-written, so it goes stale the moment somebody adds an import to
+ * loader or agent code - and it goes stale silently, because the compiler is looking at the whole
+ * source set and is perfectly happy. The mistake only surfaces on a real server, in the premain,
+ * where the only symptom is a switch that quietly did nothing.
+ *
+ * <p>So read it back out of the finished jar rather than trusting the list: a class file's constant
+ * pool spells every type it references as an internal name, so scanning the bytes for our own
+ * package and checking each hit is present catches transitive references too - including the ones
+ * no import line mentions.
+ */
+tasks.named('agentJar') {
+    doLast {
+        def zip = new java.util.zip.ZipFile(archiveFile.get().asFile)
+        try {
+            def classes = zip.entries().toList().findAll { it.name.endsWith('.class') }
+            def present = classes.collect { it.name } as Set
+            def missing = new TreeSet<String>()
+            classes.each { entry ->
+                // ISO-8859-1 maps every byte to a char and back, so the constant pool's UTF8
+                // entries survive intact and nothing else can throw on a stray byte.
+                def bytes = new String(zip.getInputStream(entry).bytes, 'ISO-8859-1')
+                (bytes =~ /com\/example\/worldpack\/[A-Za-z0-9_\$\/]+/).each { ref ->
+                    if (!present.contains(ref + '.class')) missing << ref
+                }
+            }
+            if (!missing.isEmpty()) {
+                throw new GradleException("agentJar is missing classes it references, so the "
+                        + "premain would die with a NoClassDefFoundError and silently switch "
+                        + "nothing:\n  " + missing.join("\n  ")
+                        + "\nAdd an include for each above - but only if it is plain Java. If it "
+                        + "touches Minecraft, the reference itself is the bug.")
+            }
+        } finally {
+            zip.close()
+        }
+    }
+}
+
+// So `gradlew build` produces both, and nobody ships a mod jar whose agent half was never built.
+tasks.named('build') {
+    dependsOn 'agentJar'
+}
+
+// ------------------------------------------------- the agent jar, inside the mod jar
+//
+// So the mod can write the agent out next to server.jar without anybody downloading a
+// second file. Uploading it by hand was the step that went wrong twice in testing, and
+// it is the step a host's file manager makes most awkward.
+//
+// It goes in as an opaque resource under worldpack/, deliberately NOT under
+// META-INF/jarjar/, which is where the loader looks for nested mods to load. This jar
+// must never be loaded as a mod: its classes are the ones that have to exist on the
+// system class path before the loader starts, and a second copy inside the module layer
+// is the class-in-two-layers mistake described above.
+//
+// Renamed to a fixed agent.jar on the way in, so the code that reads it back does not
+// have to reconstruct a version-and-loader-dependent name to find its own resource.
+tasks.named('jar', Jar).configure {
+    from(tasks.named('agentJar')) {
+        into 'worldpack'
+        rename { 'agent.jar' }
+    }
+
+    // The mod jar's own version, which until now only the agent jar carried. WorldPackMod.version()
+    // reads Implementation-Version out of this manifest, and everything built on it was quietly
+    // answering "dev" on this tree: the User-Agent sent to Modrinth, the stale-agent warning, and
+    // WorldPackNet.ourVersion - which is compared against what a client says in hello to decide
+    // whether it gets the real screen. Two "dev"s always match, so that check has never actually
+    // rejected anything here. The Forge tree has had this from the MDK all along.
+    manifest {
+        attributes([
+                'Specification-Title'     : mod_id,
+                'Specification-Vendor'    : mod_authors,
+                'Specification-Version'   : '1',
+                'Implementation-Title'    : project.name,
+                'Implementation-Version'  : project.version,
+                'Implementation-Vendor'   : mod_authors,
+                'Implementation-Timestamp': new Date().format("yyyy-MM-dd'T'HH:mm:ssZ")
+        ])
+    }
+}
+
+// ---------------------------------------------------------------- the webp decoder
+//
+// Modrinth serves every project icon as webp, and Minecraft cannot read one: NativeImage is STB,
+// which does PNG, JPEG, TGA, BMP and GIF and stops there. Twelve of twelve icons sampled from the
+// front page were webp. So the browser either shows no icons or carries a decoder, and this is the
+// decoder - TwelveMonkeys' webp ImageIO plugin, BSD-3, pure Java, no native library of any kind.
+//
+// SHADED, not depended on. A mod jar has no dependency resolution at runtime; whatever it needs has
+// to be inside it.
+//
+// RELOCATED, because two mods shading the same library at its own package name is a coin toss over
+// which one the class loader sees first, and the loser gets whichever version the winner shipped.
+//
+// The relocation is invisible to the source. Nothing in src/ imports a twelvemonkeys class: the one
+// entry point is found with Class.forName at runtime (see client/RemoteIcon.java), and everything
+// after that is javax.imageio, which is not relocated because it is not ours. That is what keeps
+// this out of the reobfuscation pipeline - the mod jar is built exactly as it was, and this task
+// only produces a library to fold into it.
+configurations {
+    webp
+}
+
+dependencies {
+    webp 'com.twelvemonkeys.imageio:imageio-webp:3.14.0'
+}
+
+tasks.register('shadeWebp', com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar) {
+    archiveClassifier = 'webp-relocated'
+    configurations = [project.configurations.webp]
+    relocate 'com.twelvemonkeys', 'com.example.worldpack.shaded.twelvemonkeys'
+    // The ImageIO service files name the old package and would be relocated to point at classes
+    // that exist - but nothing loads them, because RemoteIcon builds the reader itself rather than
+    // asking ImageIO to look. Dropped so they cannot be found by a scan somebody else triggers.
+    exclude 'META-INF/services/**'
+    exclude 'META-INF/*.SF'
+    exclude 'META-INF/*.DSA'
+    exclude 'META-INF/*.RSA'
+    exclude 'module-info.class'
+}
+
+tasks.named('jar', Jar).configure {
+    dependsOn 'shadeWebp'
+    from(zipTree(tasks.named('shadeWebp', Jar).flatMap { it.archiveFile })) {
+        exclude 'META-INF/MANIFEST.MF'
+    }
+}
