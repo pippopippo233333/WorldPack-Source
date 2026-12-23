@@ -174,9 +174,9 @@ public final class PackLoader {
         String holder = null;
         int holderTop = Integer.MAX_VALUE;
         for (String range : who.keySet()) {
-            if (DependencyChecker.satisfies(range, newest)) continue;
+            if (DependencyChecker.runsOn(range, newest)) continue;
             int top = -1;
-            for (int i = 0; i < available.size(); i++) if (DependencyChecker.satisfies(range, available.get(i))) top = i;
+            for (int i = 0; i < available.size(); i++) if (DependencyChecker.runsOn(range, available.get(i))) top = i;
             if (top < holderTop) {
                 holderTop = top;
                 holder = range;
@@ -192,7 +192,7 @@ public final class PackLoader {
         for (Map.Entry<String, List<String>> e : who.entrySet()) {
             boolean together = false;
             for (String v : available) {
-                if (DependencyChecker.satisfies(holder, v) && DependencyChecker.satisfies(e.getKey(), v)) {
+                if (DependencyChecker.runsOn(holder, v) && DependencyChecker.runsOn(e.getKey(), v)) {
                     together = true;
                     break;
                 }
@@ -286,7 +286,7 @@ public final class PackLoader {
     }
 
     private static boolean accepts(List<String> ranges, String version) {
-        for (String range : ranges) if (!DependencyChecker.satisfies(range, version)) return false;
+        for (String range : ranges) if (!DependencyChecker.runsOn(range, version)) return false;
         return true;
     }
 
@@ -359,7 +359,7 @@ public final class PackLoader {
             for (ModEntry mod : mods) {
                 for (ModDependency dep : mod.dependencies()) {
                     if (dep.kind() != ModDependency.Kind.REQUIRED || !dep.appliesTo(Side.CLIENT)) continue;
-                    if (dep.modId().equals(now.loader()) && !DependencyChecker.satisfies(dep.versionRange(), launcher)) {
+                    if (dep.modId().equals(now.loader()) && !DependencyChecker.runsOn(dep.versionRange(), launcher)) {
                         refuses = true;
                     }
                 }

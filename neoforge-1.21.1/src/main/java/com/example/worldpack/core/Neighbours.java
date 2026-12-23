@@ -216,7 +216,9 @@ public final class Neighbours {
                 if (dep.kind() != ModDependency.Kind.REQUIRED) continue;
                 String on = dep.modId() == null ? "" : dep.modId().toLowerCase(Locale.ROOT);
                 if (on.equals("minecraft")) {
-                    if (!satisfies.test(dep.versionRange(), minecraft)) return false;
+                    // The loader for 1.21.1 also starts mods that ask for 1.21 only.
+                    if (!satisfies.test(dep.versionRange(), minecraft) && !("1.21.1".equals(minecraft)
+                            && satisfies.test(dep.versionRange(), "1.21"))) return false;
                 } else if (LOADERS.contains(on) && !on.equals(running)) {
                     return false;
                 }

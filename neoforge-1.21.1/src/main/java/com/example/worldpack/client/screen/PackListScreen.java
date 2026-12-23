@@ -662,7 +662,7 @@ public class PackListScreen extends Screen implements DiskBackedScreen {
         if (base.isEmpty()) base = "Pack";
         for (int n = 2; ; n++) {
             String candidate = base + " " + n;
-            boolean taken = this.packs.stream().anyMatch(p -> p.name.equalsIgnoreCase(candidate));
+            boolean taken = this.packs.stream().anyMatch(p -> Storage.sameName(p.name, candidate));
             if (!taken) return candidate;
         }
     }

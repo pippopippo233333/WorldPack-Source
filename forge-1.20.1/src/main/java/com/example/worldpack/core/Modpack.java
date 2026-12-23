@@ -722,7 +722,12 @@ public final class Modpack {
         if (relative == null || relative.isBlank()) return null;
         String path = relative.replace('\\', '/');
         while (path.startsWith("/")) path = path.substring(1);
+        Path target = PackTransfer.within(gameDir, path);
+        if (target == null) return null;
 
+        // Where it really lands, not how it is written: "config/../options.txt" starts well too, and
+        // Windows drops dots and spaces at the end of a name.
+        path = gameDir.normalize().relativize(target).toString().replace('\\', '/').replaceAll("[. ]+(?=/|$)", "");
         String lower = path.toLowerCase(Locale.ROOT);
         // This mod's own state, with one door left open - see the class comment.
         if ((lower.equals(OURS) || lower.startsWith(OURS + "/"))
@@ -737,7 +742,7 @@ public final class Modpack {
         }
         if (!allowed) return null;
 
-        return PackTransfer.within(gameDir, path);
+        return target;
     }
 
     private static String clip(String text) {

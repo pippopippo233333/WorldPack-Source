@@ -138,7 +138,7 @@ public class NewPackScreen extends Screen {
     }
 
     private boolean taken(String name) {
-        return this.existing.stream().anyMatch(p -> p.name.equalsIgnoreCase(name.trim()));
+        return this.existing.stream().anyMatch(p -> Storage.sameName(p.name, name));
     }
 
     private void updateCreateButton() {

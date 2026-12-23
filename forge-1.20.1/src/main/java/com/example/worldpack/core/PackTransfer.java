@@ -652,31 +652,47 @@ public final class PackTransfer {
      * <p>Bounded as it streams rather than trusting {@link ZipEntry#getSize()}, which is a number in
      * the archive's own header and therefore says whatever its author wanted it to say.
      *
-     * @return false when the budget ran out; the partial file is removed
+     * <p>Written beside the target and moved over it once whole. Half a jar would count as "already
+     * here" at the next import and never be mended, and a jar that is there can be shared with other
+     * instances, where writing into it would change it for all of them.
+     *
+     * @return false when the budget ran out; the target is then as it was
      */
     static boolean copyBounded(InputStream in, Path target, Budget budget)
             throws IOException {
         boolean withinBudget = true;
-        try (OutputStream out = Files.newOutputStream(target)) {
-            byte[] buffer = new byte[8192];
-            int read;
-            while (withinBudget && (read = in.read(buffer)) > 0) {
-                if (budget.afford(read)) out.write(buffer, 0, read);
-                else withinBudget = false;
+        Path part = target.resolveSibling(target.getFileName() + ".part");
+        try {
+            try (OutputStream out = Files.newOutputStream(part)) {
+                byte[] buffer = new byte[8192];
+                int read;
+                while (withinBudget && (read = in.read(buffer)) > 0) {
+                    if (budget.afford(read)) out.write(buffer, 0, read);
+                    else withinBudget = false;
+                }
             }
+            if (withinBudget) {
+                try {
+                    Files.move(part, target, StandardCopyOption.REPLACE_EXISTING);
+                } catch (IOException e) {
+                    // Windows will not replace a jar the game has open. The same jar needs no replacing.
+                    if (!Files.isRegularFile(target) || Files.mismatch(part, target) != -1) throw e;
+                }
+            }
+        } finally {
+            Files.deleteIfExists(part);
         }
-        // Outside the try, so the stream is closed before the file is removed: on Windows a delete
-        // of a handle that is still open simply fails, and the partial file would survive.
         if (!withinBudget) {
-            Files.deleteIfExists(target);
-            WorldPackMod.LOGGER.error("Refusing the rest of this import: it expands to more than "
-                    + "{} GB, which no real modpack does.",
-                    MAX_TOTAL_BYTES / (1024L * 1024L * 1024L));
+            WorldPackMod.LOGGER.error("Refusing the rest of this import: it expands to more than it may.");
         }
         return withinBudget;
     }
 
     public static Result importFrom(Path gameDir, Path file) {
+        return importFrom(gameDir, file, new Budget());
+    }
+
+    static Result importFrom(Path gameDir, Path file, Budget budget) {
         List<String> added = new ArrayList<>();
         List<String> skipped = new ArrayList<>();
         List<String> imported = new ArrayList<>();
@@ -696,7 +712,6 @@ public final class PackTransfer {
                 return fail("worldpack.import.error_unsafe");
             }
 
-            Budget budget = new Budget();
         Set<String> here = localHashes(gameDir);
             Path modsDir = gameDir.resolve("mods");
             Files.createDirectories(modsDir);
@@ -845,7 +860,10 @@ public final class PackTransfer {
                 if (entry == null) continue;
                 Files.createDirectories(target.getParent());
                 try (InputStream in = zip.getInputStream(entry)) {
-                    if (!copyBounded(in, target, budget)) return null;
+                    if (!copyBounded(in, target, budget)) {
+                        deleteTree(dir);
+                        return null;
+                    }
                 }
             }
 
@@ -881,17 +899,10 @@ public final class PackTransfer {
         }
     }
 
-    /** Deepest first, so a directory is only removed once it is empty. */
     private static void deleteTree(Path dir) {
         if (!Files.exists(dir)) return;
-        try (var stream = Files.walk(dir)) {
-            stream.sorted((a, b) -> b.getNameCount() - a.getNameCount()).forEach(p -> {
-                try {
-                    Files.deleteIfExists(p);
-                } catch (IOException ignored) {
-                    // Best effort: this is already the failure path.
-                }
-            });
+        try {
+            com.example.worldpack.loader.Folders.delete(dir);
         } catch (IOException e) {
             WorldPackMod.LOGGER.error("Could not clean up the half-unpacked world at {}", dir, e);
         }
@@ -1036,12 +1047,28 @@ public final class PackTransfer {
 
     // ---------------------------------------------------------------- plumbing
 
+    /** Whether everything an import reads is there: the file can be damaged, or made by anyone. */
+    private static boolean complete(Manifest manifest) {
+        if (manifest.mods == null || manifest.packs == null || manifest.extras == null) return false;
+        for (Mod mod : manifest.mods) if (mod == null || mod.modIds() == null) return false;
+        for (Pack pack : manifest.packs) {
+            if (pack == null || pack.name == null || pack.name.isBlank() || pack.enabledMods == null
+                    || pack.wholeConfigs == null || pack.configOverrides == null) {
+                return false;
+            }
+        }
+        if (manifest.worlds == null) return true;
+        for (World world : manifest.worlds) if (world == null || world.files == null) return false;
+        return true;
+    }
+
     private static Manifest readManifest(ZipFile zip) {
         ZipEntry entry = zip.getEntry(MANIFEST);
         if (entry == null) return null;
         try (BufferedReader r = new BufferedReader(
                 new java.io.InputStreamReader(zip.getInputStream(entry), StandardCharsets.UTF_8))) {
-            return GSON.fromJson(r, Manifest.class);
+            Manifest manifest = GSON.fromJson(r, Manifest.class);
+            return manifest != null && complete(manifest) ? manifest : null;
         } catch (IOException | com.google.gson.JsonParseException e) {
             return null;
         }

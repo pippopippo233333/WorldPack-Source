@@ -291,3 +291,29 @@ tasks.named('jar', Jar).configure {
         exclude 'META-INF/MANIFEST.MF'
     }
 }
+
+// ---------------------------------------------------------------- automatic tests
+//
+// Run by every `gradlew build`, against real files in temporary folders and never a real instance.
+// They start no Minecraft: what a player sees still has to be checked in the game.
+configurations {
+    testImplementation.extendsFrom implementation
+}
+
+sourceSets.test {
+    compileClasspath += sourceSets.main.compileClasspath
+    runtimeClasspath += sourceSets.main.runtimeClasspath
+}
+
+dependencies {
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.2'
+}
+
+tasks.named('test', Test).configure {
+    useJUnitPlatform()
+    testLogging {
+        events 'failed'
+        exceptionFormat = 'full'
+    }
+}

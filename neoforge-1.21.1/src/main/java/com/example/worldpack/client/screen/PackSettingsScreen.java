@@ -452,7 +452,7 @@ public class PackSettingsScreen extends Screen {
                 this.renameError = Component.translatable("worldpack.packsettings.rename_empty");
                 return false;
             }
-            if (Storage.nameInUse(gameDir, wanted)) {
+            if (Storage.nameInUse(gameDir, wanted, previous)) {
                 this.renameError = Component.translatable("worldpack.packsettings.rename_taken", wanted);
                 return false;
             }

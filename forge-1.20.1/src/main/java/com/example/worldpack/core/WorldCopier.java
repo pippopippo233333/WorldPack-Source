@@ -105,13 +105,8 @@ public final class WorldCopier {
 
     private static void deleteQuietly(Path dir) {
         if (!Files.exists(dir)) return;
-        try (var stream = Files.walk(dir)) {
-            stream.sorted((a, b) -> b.getNameCount() - a.getNameCount()).forEach(p -> {
-                try {
-                    Files.deleteIfExists(p);
-                } catch (IOException ignored) {
-                }
-            });
+        try {
+            com.example.worldpack.loader.Folders.delete(dir);
         } catch (IOException e) {
             WorldPackMod.LOGGER.error("Could not clean up the failed copy at {}", dir, e);
         }

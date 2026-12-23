@@ -345,11 +345,7 @@ public final class PendingPlan {
     private static void removeQuietly(Path target, List<String> failures, String name) {
         try {
             if (Files.isDirectory(target)) {
-                try (java.util.stream.Stream<Path> stream = Files.walk(target)) {
-                    for (Path p : stream.sorted(java.util.Comparator.reverseOrder()).toList()) {
-                        Files.deleteIfExists(p);
-                    }
-                }
+                Folders.delete(target);
             } else {
                 Files.deleteIfExists(target);
             }

@@ -283,7 +283,9 @@ public class ImportScreen extends Screen {
             pack.enabledMods.addAll(keeping);
             if (pack.enabledMods.size() == before) continue;
             added += pack.enabledMods.size() - before;
-            Storage.saveProfile(gameDir, pack);
+            // An imported pack is a preset, and saveProfile leaves those alone.
+            if (pack.readOnly) Storage.savePreset(gameDir, pack);
+            else Storage.saveProfile(gameDir, pack);
         }
         return added;
     }

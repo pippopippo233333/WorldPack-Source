@@ -86,7 +86,7 @@ public final class LoadoutApplier {
         // The common case, answered without reading any jar: Auto and nobody restarted elsewhere.
         if (PackLoader.AUTO.equals(mode) && running != null && running.equals(PackLoader.launcher())
                 && PackLoader.ranges(profile, jars, PackLoader.side()).stream()
-                        .allMatch(r -> DependencyChecker.satisfies(r, running))) {
+                        .allMatch(r -> DependencyChecker.runsOn(r, running))) {
             return true;
         }
         PackLoader.Choice choice = PackLoader.choose(profile, jars);

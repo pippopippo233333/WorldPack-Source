@@ -533,10 +533,6 @@ public final class PackConfigs {
     }
 
     private static void deleteTree(Path dir) throws IOException {
-        try (var stream = Files.walk(dir)) {
-            for (Path p : stream.sorted((a, b) -> b.getNameCount() - a.getNameCount()).toList()) {
-                Files.deleteIfExists(p);
-            }
-        }
+        com.example.worldpack.loader.Folders.delete(dir);
     }
 }

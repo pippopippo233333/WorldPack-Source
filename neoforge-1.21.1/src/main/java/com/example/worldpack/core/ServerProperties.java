@@ -213,6 +213,12 @@ public final class ServerProperties {
     public static boolean validWorldName(String name) {
         if (name == null || name.isBlank()) return false;
         if (name.equals(".") || name.equals("..")) return false;
+        try {
+            Path.of(name);
+        } catch (java.nio.file.InvalidPathException e) {
+            // Windows has more rules than the ones below, such as no space at the end.
+            return false;
+        }
         if (name.indexOf('/') >= 0 || name.indexOf('\\') >= 0 || name.indexOf(':') >= 0
                 || name.indexOf('=') >= 0) {
             return false;

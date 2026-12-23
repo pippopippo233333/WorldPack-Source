@@ -122,7 +122,7 @@ public final class LoaderVersions {
             String v = versions.get(i);
             boolean ok = true;
             for (String range : ranges) {
-                if (!DependencyChecker.satisfies(range, v)) {
+                if (!DependencyChecker.runsOn(range, v)) {
                     ok = false;
                     break;
                 }

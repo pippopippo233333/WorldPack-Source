@@ -13,7 +13,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -292,12 +291,25 @@ public final class ServerWorlds {
         if (!gameDir.normalize().equals(dir.getParent())) {
             return "'" + name + "' is not a folder in the server directory.";
         }
-        if (Files.isSymbolicLink(dir)) {
+        if (com.example.worldpack.loader.Folders.isLink(dir)) {
             return "'" + name + "' is a link, not a world folder. Refusing to delete it, because "
                     + "what would actually go is whatever it points at.";
         }
         if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) {
             return "There is no folder called '" + name + "' in the server directory.";
+        }
+        // Windows opens "WORLD" and "world." as the folder "world", which can be the running one.
+        String real;
+        boolean running;
+        try {
+            real = dir.toRealPath(LinkOption.NOFOLLOW_LINKS).getFileName().toString();
+            Path live = gameDir.resolve(live(gameDir));
+            running = Files.exists(live) && Files.isSameFile(dir, live);
+        } catch (IOException | RuntimeException e) {
+            return "Could not check '" + name + "', so it was not deleted: " + e;
+        }
+        if (!real.equals(name)) {
+            return "There is no folder called '" + name + "' in the server directory. Did you mean '" + real + "'?";
         }
         if (!isWorldFolder(dir)) {
             return "'" + name + "' does not look like a world, so WorldPack will not delete it.";
@@ -305,7 +317,7 @@ public final class ServerWorlds {
 
         // No confirmation overrides this one. The server has the folder open and is still writing
         // to it; deleting it now is not a risk to weigh, it is simply broken.
-        if (name.equals(live(gameDir))) {
+        if (running || name.equals(live(gameDir))) {
             return "'" + name + "' is the world this server is running right now. Switch to another "
                     + "pack or world first, then delete it.";
         }
@@ -318,14 +330,7 @@ public final class ServerWorlds {
         }
 
         try {
-            // Files.walk does not follow symlinks, and deleteIfExists on a link removes the link
-            // rather than its target - so a link inside a world cannot lead the delete outside it.
-            // Reverse order so children go before their parents.
-            try (var walk = Files.walk(dir)) {
-                for (Path p : walk.sorted(Comparator.reverseOrder()).toList()) {
-                    Files.deleteIfExists(p);
-                }
-            }
+            com.example.worldpack.loader.Folders.delete(dir);
         } catch (IOException e) {
             return "Could not delete '" + name + "' completely: " + e + ". Some of it may be left; "
                     + "the server may still hold files open on Windows.";

@@ -1,5 +1,56 @@
 # Changelog
 
+## 0.5.4 - important fixes for deleting and importing
+
+**Important fixes. Please update, especially if you run a server.**
+
+**Files that could be lost or changed**
+
+- On a Windows server, deleting a world written in another way, such as "WORLD", could delete the running
+  world "world".
+- Deleting a server world that had a linked folder inside (a Windows junction) also deleted the files the
+  link points at. Now only the link goes.
+- A modpack that brings its own version of a mod file changed that file in your other instances too.
+- Two packs whose names differ only in special letters replaced each other. That includes accents, and
+  names in scripts such as Chinese or Japanese.
+- A modpack could write files outside the folders it may change, such as `options.txt`. It could not get
+  outside the instance.
+
+**Mods wrongly called impossible**
+
+- WorldPack said some mods can't run on your NeoForge or Forge version when the loader does start them.
+  Create: Ballast in Create+ was one. If you turned it off because of that, you can turn it back on.
+
+**Importing**
+
+- An import that broke off could leave half a mod file or half a world behind.
+- A damaged pack file could crash the game.
+- After an import, your own client-side mods were said to be kept in the pack but were not saved in it.
+
+This version also has automatic tests for switching mods, fixing joins, importing and deleting.
+
+## 0.5.4TC-2 - safer importing and deleting
+
+- Fixed: on a Windows server, deleting a world as "WORLD" could delete the running world "world".
+- Fixed: deleting a world with a linked folder inside (a Windows junction) also deleted the files the
+  link points at. Now only the link goes.
+- Fixed: a modpack's own files could be written outside the folders a modpack may change, but still
+  inside the instance, with a path such as `config/../options.txt`.
+- Fixed: a modpack that brings its own version of a mod file changed that file in your other instances too.
+- Fixed: two packs whose names differ only in special letters, such as "Caffe" with two different
+  accents, replaced each other.
+- Fixed: an import that broke off could leave half a mod file or half a world behind, and a damaged
+  file could crash the game.
+- Fixed: "Kept your own client-side mods" was shown after an import, but they were not saved in the pack.
+- For developers: automatic tests for importing packs and for everything that deletes files.
+
+## 0.5.4TC-1 - no false alarm about loader versions, automatic tests
+
+- Fixed: WorldPack said some mods can't run on your NeoForge or Forge version when the loader does
+  start them. Create: Ballast in Create+ was one: it can stay on, with no other version installed.
+- For developers: `gradlew build` now runs automatic tests of switching mods, fixing joins and loader
+  versions.
+
 ## 0.5.3 - start your packs from the desktop
 
 **The WorldPack window (Windows)**

@@ -394,7 +394,7 @@ public class ProfileEditScreen extends Screen {
     }
 
     private boolean nameTaken(String name) {
-        return this.profiles.stream().anyMatch(p -> p.name.equalsIgnoreCase(name));
+        return this.profiles.stream().anyMatch(p -> Storage.sameName(p.name, name));
     }
 
     /**

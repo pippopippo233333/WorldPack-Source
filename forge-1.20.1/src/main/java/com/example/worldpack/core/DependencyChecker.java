@@ -256,7 +256,7 @@ public final class DependencyChecker {
                 if (dep.kind() != ModDependency.Kind.REQUIRED) continue;
                 if (!dep.appliesTo(side)) continue;
                 String version = running.get(dep.modId());
-                if (version == null || satisfies(dep.versionRange(), version)) continue;
+                if (version == null || runsOn(dep.versionRange(), version)) continue;
                 range.putIfAbsent(dep.modId(), dep.versionRange());
                 who.computeIfAbsent(dep.modId(), k -> new ArrayList<>()).add(mod.label());
             }
@@ -348,7 +348,7 @@ public final class DependencyChecker {
             for (ModDependency dep : mod.dependencies()) {
                 if (dep.kind() != ModDependency.Kind.REQUIRED) continue;
                 if (!dep.modId().equals(now.loader())) continue;
-                if (!satisfies(dep.versionRange(), now.loaderVersion())) {
+                if (!runsOn(dep.versionRange(), now.loaderVersion())) {
                     return readableRange(dep.versionRange());
                 }
             }
@@ -416,6 +416,21 @@ public final class DependencyChecker {
         } catch (Exception e) {
             return true;
         }
+    }
+
+    /**
+     * Whether a mod asking for this range of the <b>loader</b> starts on this version of it.
+     *
+     * <p>Not only {@link #satisfies}: both loaders carry a list of exceptions,
+     * {@code VersionSupportMatrix}, and it is the loader that decides. On Minecraft 1.21.1 NeoForge
+     * also lets a mod through that accepts 21.0.166, and Forge for 1.20.1 one that accepts 47.1.79.
+     * Without that, Create: Ballast ({@code [21.0.0-beta,21.1.227)}) was called impossible in Create+,
+     * where it runs. Forge 47.2.0 does not have the list yet and 47.3.0 does.
+     */
+    public static boolean runsOn(String range, String loaderVersion) {
+        if (satisfies(range, loaderVersion)) return true;
+        if (loaderVersion.startsWith("21.1.")) return satisfies(range, "21.0.166");
+        return satisfies("[47.3.0,48)", loaderVersion) && satisfies(range, "47.1.79");
     }
 
     /**

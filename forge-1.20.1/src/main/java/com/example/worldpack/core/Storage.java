@@ -163,7 +163,7 @@ public final class Storage {
         String trimmed = newName == null ? "" : newName.trim();
         if (trimmed.isEmpty() || trimmed.equalsIgnoreCase(profile.name)) return false;
         if (sanitise(trimmed).isEmpty()) return false;
-        if (nameInUse(gameDir, trimmed)) return false;
+        if (nameInUse(gameDir, trimmed, profile.name)) return false;
 
         String oldName = profile.name;
         Path oldFile = profilesDir(gameDir).resolve(sanitise(oldName) + ".json");
@@ -175,7 +175,7 @@ public final class Storage {
                 return false;
             }
             // Only now is the old one safe to drop; write() logs failures instead of throwing.
-            if (!sanitise(oldName).equals(sanitise(trimmed))) Files.deleteIfExists(oldFile);
+            if (!sanitise(oldName).equalsIgnoreCase(sanitise(trimmed))) Files.deleteIfExists(oldFile);
             PackConfigs.renamePack(gameDir, oldName, trimmed);
             repointPendingPlan(gameDir, oldName, trimmed);
             WorldPackMod.LOGGER.info("Pack '{}' renamed to '{}'", oldName, trimmed);
@@ -188,7 +188,21 @@ public final class Storage {
 
     /** Taken by a pack or a preset: both load into one list, so either would collide. */
     public static boolean nameInUse(Path gameDir, String name) {
-        return loadProfiles(gameDir).stream().anyMatch(p -> p.name.equalsIgnoreCase(name.trim()));
+        return nameInUse(gameDir, name, null);
+    }
+
+    /** The same for a pack that is being renamed, whose own name and file do not count. */
+    public static boolean nameInUse(Path gameDir, String name, String own) {
+        return loadProfiles(gameDir).stream()
+                .anyMatch(p -> !p.name.equalsIgnoreCase(own) && sameName(p.name, name));
+    }
+
+    /**
+     * Whether two packs cannot both exist. Files are named without special letters, so "Caff&egrave;" and
+     * "Caff&eacute;" would be one file, and saving the second would replace the first.
+     */
+    public static boolean sameName(String one, String other) {
+        return one.equalsIgnoreCase(other.trim()) || sanitise(one).equalsIgnoreCase(sanitise(other));
     }
 
     /**
